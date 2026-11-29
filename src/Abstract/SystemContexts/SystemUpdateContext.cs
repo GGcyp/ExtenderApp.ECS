@@ -154,6 +154,57 @@ namespace ExtenderApp.ECS.Abstract
 
         #endregion Query
 
+        #region Relation
+
+        /// <summary>
+        /// 按关系目标查询：返回指定关系类型下目标实体为 <paramref name="target" /> 的实体枚举器（类型位筛表 + 行内过滤）。
+        /// </summary>
+        /// <param name="relationType">关系类型。</param>
+        /// <param name="target">目标实体。</param>
+        /// <returns>按目标过滤后的实体枚举器。</returns>
+        public RelationTargetEntityEnumerator GetEntitiesWithRelation(RelationType relationType, Entity target)
+        {
+            EntityQueryDesc desc = new(ComponentMask.Empty, ComponentMask.Empty, ComponentMask.Empty, ComponentMask.Empty, new RelationMask(relationType));
+            return _entityQueryManager.GetOrCreateQuery(desc).Core.GetRelationTargetEntityEnumerator(relationType, target);
+        }
+
+        /// <summary>
+        /// 按泛型关系类型与目标查询实体。
+        /// </summary>
+        /// <typeparam name="T">关系类型的结构体类型。</typeparam>
+        /// <param name="target">目标实体。</param>
+        /// <returns>按目标过滤后的实体枚举器。</returns>
+        public RelationTargetEntityEnumerator GetEntitiesWithRelation<T>(Entity target) where T : struct
+            => GetEntitiesWithRelation(RelationType.Create<T>(), target);
+
+        /// <summary>
+        /// 尝试读取实体指定关系类型的目标实体。 目标实体可能已被销毁（悬挂），调用方应使用 <see cref="EntityManager.IsAlive" /> 校验。
+        /// </summary>
+        /// <param name="entity">实体句柄。</param>
+        /// <param name="relationType">关系类型。</param>
+        /// <param name="target">输出目标实体。</param>
+        /// <returns>实体存在该关系类型且读取成功返回 true；否则返回 false。</returns>
+        public bool TryGetRelationTarget(Entity entity, RelationType relationType, out Entity target)
+        {
+            target = default;
+            if (!_entityManager.TryGetArchetype(entity, out var archetype, out int archetypeIndex) || archetype == null)
+                return false;
+
+            return archetype.TryGetRelationTarget(relationType, archetypeIndex, out target);
+        }
+
+        /// <summary>
+        /// 尝试读取实体指定泛型关系类型的目标实体。
+        /// </summary>
+        /// <typeparam name="T">关系类型的结构体类型。</typeparam>
+        /// <param name="entity">实体句柄。</param>
+        /// <param name="target">输出目标实体。</param>
+        /// <returns>实体存在该关系类型且读取成功返回 true；否则返回 false。</returns>
+        public bool TryGetRelationTarget<T>(Entity entity, out Entity target) where T : struct
+            => TryGetRelationTarget(entity, RelationType.Create<T>(), out target);
+
+        #endregion Relation
+
         #region ParallelJob
 
         /// <summary>

@@ -1,5 +1,6 @@
 using ECSTest.Components;
 using ExtenderApp.ECS;
+using ExtenderApp.ECS.Abstract;
 using ExtenderApp.ECS.Entities;
 using Xunit;
 
@@ -256,6 +257,31 @@ public sealed class WorldRelationTests
         Assert.Equal(1, count);
         Assert.False(resolvedChild.IsVirtual);
         Assert.True(world.TryGetRelationTarget<TestChildOf>(resolvedChild, out var target));
+        Assert.Equal(parent, target);
+    }
+
+    [Fact]
+    public void SystemUpdateContext_RelationQuery_WorksInSystemContext()
+    {
+        using var world = new World();
+        var parent = world.CreateEntity();
+        var child = world.CreateEntity();
+        var other = world.CreateEntity();
+        world.AddRelation<TestChildOf>(child, parent);
+        world.AddRelation<TestChildOf>(other, world.CreateEntity());
+
+        // 模拟系统 OnUpdate 上下文（内部构造，测试程序集可见）
+        var ctx = new SystemUpdateContext(world.SCManager, world.EQManager, world.CommandBuffer, world.PJManager, world.EManager, 0f, 0d, 0UL);
+
+        int count = 0;
+        foreach (var entity in ctx.GetEntitiesWithRelation<TestChildOf>(parent))
+        {
+            count++;
+            Assert.Equal(child, entity);
+        }
+        Assert.Equal(1, count);
+
+        Assert.True(ctx.TryGetRelationTarget<TestChildOf>(child, out var target));
         Assert.Equal(parent, target);
     }
 
