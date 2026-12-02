@@ -1,12 +1,12 @@
-﻿using ExtenderApp.ECS.Components;
+using ExtenderApp.ECS.Components;
 
 namespace ExtenderApp.ECS.Archetypes
 {
     /// <summary>
-    /// 非托管类型的 ArchetypeChunk 实现，使用 <see cref="ChunkPool"/> 提供的底层非托管内存（<see cref="Chunk"/>）来存储组件数据。
+    /// 无引用字段结构体（可按字节存储）类型的 ArchetypeChunk 实现，使用 <see cref="ChunkPool"/> 提供的底层 <see cref="Chunk"/>（ArrayPool 租用的 byte 数组）来存储组件数据。
     ///
     /// 特点：
-    /// - 使用底层非托管内存以获得更高性能和更小的内存开销；
+    /// - 底层存储为从数组池租用的字节数组，按字节复用、不依赖具体组件类型；
     /// - 在 InitializeProtected 中从池中租用并初始化底层 Chunk；
     /// - 在 ReturnChunkToPool 中将底层 Chunk 归还给池并清理状态；
     /// - 提供读写、交换和不安全拷贝等操作。
@@ -19,14 +19,14 @@ namespace ExtenderApp.ECS.Archetypes
         private readonly ChunkPool _chunkPool;
 
         /// <summary>
-        /// 底层非托管内存块（Chunk）实例。派生类在 InitializeProtected 中应对其调用 Initialize&lt;T1&gt;。
+        /// 底层字节存储块（Chunk）实例。派生类在 InitializeProtected 中应对其调用 Initialize&lt;T1&gt;。
         /// 注意：未初始化时为 null（或默认），访问时需先调用 Initialize。
         /// </summary>
         internal Chunk chunk;
 
         /// <summary>
         /// 返回当前块内组件的连续内存视图（Span&lt;T1&gt;）。
-        /// 实现依赖底层 <see cref="Chunk"/> 的实现，当前方法尚未实现。
+        /// 实现依赖底层 <see cref="Chunk"/> 的 GetSpan 实现，直接覆盖池化字节数组。
         /// </summary>
         public override Span<T> Span => chunk.GetSpan<T>();
 
@@ -86,11 +86,11 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 将不安全来源内存拷贝到块内（高性能内存拷贝），委托到底层 Chunk 实现。
+        /// 将源字节视图拷贝到块内（高性能内存拷贝），委托到底层 Chunk 实现。
         /// </summary>
-        public override void CopiedUnsafe(int localIndex, nint soure, int count)
+        public override void CopiedUnsafe(int localIndex, ReadOnlySpan<byte> source, int count)
         {
-            chunk.CopiedUnsafe(localIndex, soure, count);
+            chunk.CopiedUnsafe(localIndex, source, count);
         }
 
         /// <summary>

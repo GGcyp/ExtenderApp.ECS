@@ -1,25 +1,42 @@
-﻿using System.Runtime.CompilerServices;
+using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ExtenderApp.ECS;
 
 namespace ExtenderApp.ECS.Components
 {
     /// <summary>
-    /// 非托管内存块（chunk）封装。
+    /// 组件数据块（chunk）封装。
     ///
     /// 说明：
-    /// - 在构造函数中分配一段固定大小的非托管内存（当前为 DefaultChunkSize）;
-    /// - 通过 Initialize 设置元素的字节大小与可容纳的元素数量（ElementSize / Capacity），但不重新分配内存;
-    /// - 上层可以通过 GetElementPtr/GetRawPointer/GetSpan/Read/TryWrite 等方法直接读写底层内存;
+    /// - 底层存储为从 <see cref="ArrayPool{T}" /> 租用的 byte 数组，按字节复用、不依赖具体组件类型；
+    /// - 通过 Initialize 设置元素的字节大小与可容纳的元素数量（ElementSize / Capacity）；
+    /// - 上层可以通过 GetSpan/Read/Write/GetElementRef/CopyTo/Swap 等方法直接读写底层数据;
+    /// - 所有读写基于数组首元素引用（<see cref="MemoryMarshal.GetArrayDataReference" />）+ <see cref="Unsafe" /> 操作实现，不对数组做固定（pin），对 GC 友好;
     /// - 设计限制：单个元素最大为 MaxElementSize 字节（默认为 128），以便在交换时使用 stackalloc 临时缓冲，避免堆分配;
-    /// - 该类型管理非托管资源并在 DisposeUnmanagedResources 中释放对应内存，应通过引用类型使用并避免复制（因此为 class）。
+    /// - 该类型应通过引用类型使用并避免复制（因此为 class）；释放时把 byte 数组归还给数组池，实现跨块复用。
     /// </summary>
-    internal sealed unsafe class Chunk : DisposableObject
+    internal sealed class Chunk : DisposableObject
     {
         /// <summary>
-        /// 指向分配的非托管内存的基指针。
+        /// <see cref="ArrayPool{T}.Shared" /> 支持的单数组最大长度（字节）。超过该长度的数组无法从 Shared 租用。
         /// </summary>
-        private nint chunkPtr;
+        private const int SharedPoolMaxArrayLength = 1024 * 1024;
+
+        /// <summary>
+        /// 兜底数组池：用于超过 Shared 上限的大块字节数组（由 <see cref="ArrayPool{T}.Create(int, int)" /> 显式配置上限）。
+        /// </summary>
+        private static readonly ArrayPool<byte> LargePool = ArrayPool<byte>.Create(maxArrayLength: 8 * 1024 * 1024, maxArraysPerBucket: 32);
+
+        /// <summary>
+        /// 从数组池租用的字节数组，承载当前块的全部原始数据。未初始化时为 null。
+        /// </summary>
+        private byte[] _buffer;
+
+        /// <summary>
+        /// 租用 <see cref="_buffer" /> 的数组池实例。归还时必须还回同一池，因此需要记录来源。
+        /// </summary>
+        private ArrayPool<byte> _pool;
 
         /// <summary>
         /// 获取或设置初始化的容量（元素数量）。
@@ -32,16 +49,18 @@ namespace ExtenderApp.ECS.Components
         public int ElementSize { get; private set; }
 
         /// <summary>
-        /// 构造函数：立即在非托管堆上分配一段固定大小的内存。 Initialize 之后请调用 Read/TryWrite/TryCopyToAndRemove/Swap 等方法来访问存储。
+        /// 构造函数：不立即租用数组。 Initialize 之后请调用 Read/Write/CopyTo/Swap 等方法来访问存储。
         /// </summary>
         public Chunk()
         {
+            _buffer = null!;
+            _pool = null!;
             Capacity = 0;
             ElementSize = 0;
         }
 
         /// <summary>
-        /// 初始化块以容纳指定数量的 T1 型元素。 注意：T1 不需要是 unmanaged 编译时限定，但应保证其实际布局大小等于 ElementSize 的期望。 Initialize 仅检查并设置 ElementSize/Capacity，不会清理或重新分配内存。
+        /// 初始化块以容纳指定数量的 T1 型元素。 注意：T1 不需要是 unmanaged 编译时限定，但应保证其实际布局大小等于 ElementSize 的期望。 Initialize 仅检查并设置 ElementSize/Capacity，并（重新）租用底层数组。
         /// </summary>
         /// <typeparam name="T">元素类型（建议为值类型、大小确定的 struct）。</typeparam>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -49,9 +68,19 @@ namespace ExtenderApp.ECS.Components
         {
             ThrowIfDisposed();
 
-            ElementSize = Marshal.SizeOf<T>();
-            // 为了保证没有脏数据，初始化时将内存清零。
-            chunkPtr = (nint)NativeMemory.AllocZeroed((nuint)Capacity * (uint)ElementSize);
+            ElementSize = Unsafe.SizeOf<T>();
+            long byteLength = (long)Capacity * ElementSize;
+
+            // 重复初始化防护：先归还旧数组，避免泄漏。
+            if (_buffer != null)
+                ReturnBuffer();
+
+            var pool = byteLength <= SharedPoolMaxArrayLength ? ArrayPool<byte>.Shared : LargePool;
+            _buffer = pool.Rent(checked((int)byteLength));
+            _pool = pool;
+
+            // 为了保证没有脏数据，初始化时将使用区清零（数组池租用不保证清零）。
+            _buffer.AsSpan(0, (int)byteLength).Clear();
         }
 
         #region Operations
@@ -65,12 +94,12 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Write<T>(int index, in T value)
         {
-            var dest = (T*)GetElementPtr(index);
-            *dest = value;
+            ref T dest = ref GetElementRef<T>(index);
+            dest = value;
         }
 
         /// <summary>
-        /// 不做边界/初始化检查的写入版本，适合在已确保安全的内部热路径使用。 直接在底层内存上写入未对齐的结构体字节。
+        /// 不做边界/初始化检查的写入版本，适合在已确保安全的内部热路径使用。 直接在底层数组上写入未对齐的结构体字节。
         /// </summary>
         /// <typeparam name="T">要写入的类型。</typeparam>
         /// <param name="index">元素索引（0 基）。</param>
@@ -78,7 +107,7 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void WriteUnsafe<T>(int index, in T value)
         {
-            ref byte p = ref Unsafe.AsRef<byte>((void*)(chunkPtr + index * ElementSize));
+            ref byte p = ref GetElementRefUnchecked(index);
             Unsafe.WriteUnaligned(ref p, value);
         }
 
@@ -91,12 +120,11 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T Read<T>(int index)
         {
-            var src = (T*)GetElementPtr(index);
-            return *src;
+            return GetElementRef<T>(index);
         }
 
         /// <summary>
-        /// 不做边界/初始化检查的读取版本，适合在已确保安全的内部热路径使用。 直接从底层内存按字节读取未对齐的数据并转换为目标类型。
+        /// 不做边界/初始化检查的读取版本，适合在已确保安全的内部热路径使用。 直接从底层数组按字节读取未对齐的数据并转换为目标类型。
         /// </summary>
         /// <typeparam name="T">要读取的类型。</typeparam>
         /// <param name="index">元素索引（0 基）。</param>
@@ -104,12 +132,12 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public T ReadUnsafe<T>(int index)
         {
-            ref byte p = ref Unsafe.AsRef<byte>((void*)(chunkPtr + index * ElementSize));
+            ref byte p = ref GetElementRefUnchecked(index);
             return Unsafe.ReadUnaligned<T>(ref p);
         }
 
         /// <summary>
-        /// 获取指定索引处元素的引用（包含边界与初始化检查）。 返回对内存中元素的 `ref`，可用于在不产生拷贝的情况下直接读取或写入该元素。 注意：在持有返回的引用期间，不要执行会改变底层内存布局的结构性操作（例如释放或重新初始化 chunk），否则会导致悬挂引用或未定义行为。
+        /// 获取指定索引处元素的引用（包含边界与初始化检查）。 返回对数组中元素的 `ref`，可用于在不产生拷贝的情况下直接读取或写入该元素。 注意：在持有返回的引用期间，不要执行会改变底层数组的结构性操作（例如释放或重新初始化 chunk），否则会导致悬空引用或未定义行为。
         /// </summary>
         /// <typeparam name="T">元素类型。</typeparam>
         /// <param name="index">元素索引（0-based）。</param>
@@ -117,21 +145,22 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ref T GetElementRef<T>(int index)
         {
-            var src = (T*)GetElementPtr(index);
-            return ref *src;
+            ThrowIfDisposed();
+            EnsureInitialized();
+            EnsureIndexInRange(index);
+            return ref Unsafe.As<byte, T>(ref GetElementRefUnchecked(index));
         }
 
         /// <summary>
-        /// 在不进行边界和初始化检查的情况下返回指定索引处元素的引用（用于内部热路径以提高性能）。 该方法直接将底层字节视为目标类型并返回其引用，调用方必须确保 `index` 在有效范围内且 `ElementSize` 与目标类型匹配。 严格禁止在持有此引用期间对 chunk 进行释放、归还或任何可能移动/重分配底层内存的操作。
+        /// 在不进行边界和初始化检查的情况下返回指定索引处元素的引用（用于内部热路径以提高性能）。 该方法直接将底层字节视为目标类型并返回其引用，调用方必须确保 `index` 在有效范围内且 `ElementSize` 与目标类型匹配。 严格禁止在持有此引用期间对 chunk 进行释放、归还或任何可能移动/重分配底层数组的操作。
         /// </summary>
         /// <typeparam name="T">元素类型。</typeparam>
         /// <param name="index">元素索引（0-based）。</param>
-        /// <returns>指向元素的引用（ref T1），基于未检查的内存视图。</returns>
+        /// <returns>指向元素的引用（ref T1），基于未检查的字节视图。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ref T ReadUnsafeRef<T>(int index)
         {
-            ref byte p = ref Unsafe.AsRef<byte>((void*)(chunkPtr + index * ElementSize));
-            return ref Unsafe.As<byte, T>(ref p);
+            return ref Unsafe.As<byte, T>(ref GetElementRefUnchecked(index));
         }
 
         /// <summary>
@@ -146,9 +175,9 @@ namespace ExtenderApp.ECS.Components
             EnsureIndexInRange(srcIndex);
             EnsureIndexInRange(dstIndex);
 
-            void* src = (void*)GetElementPtrUnsafe(srcIndex);
-            void* dst = (void*)GetElementPtrUnsafe(dstIndex);
-            Buffer.MemoryCopy(src, dst, ElementSize, ElementSize);
+            ref byte src = ref GetElementRefUnchecked(srcIndex);
+            ref byte dst = ref GetElementRefUnchecked(dstIndex);
+            Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)ElementSize);
         }
 
         /// <summary>
@@ -166,9 +195,9 @@ namespace ExtenderApp.ECS.Components
             if (srcIndex + srcCount > Capacity || dstIndex + srcCount > Capacity)
                 throw new IndexOutOfRangeException("复制范围超出容量。");
 
-            void* src = (void*)GetElementPtrUnsafe(srcIndex);
-            void* dst = (void*)GetElementPtrUnsafe(dstIndex);
-            Buffer.MemoryCopy(src, dst, srcCount * ElementSize, srcCount * ElementSize);
+            ref byte src = ref GetElementRefUnchecked(srcIndex);
+            ref byte dst = ref GetElementRefUnchecked(dstIndex);
+            Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)(srcCount * ElementSize));
         }
 
         /// <summary>
@@ -191,9 +220,9 @@ namespace ExtenderApp.ECS.Components
             if (srcIndex + srcCount > Capacity || dstIndex + dstCount > dstChunk.Capacity)
                 throw new IndexOutOfRangeException("复制范围超出容量。");
 
-            void* src = (void*)GetElementPtrUnsafe(srcIndex);
-            void* dst = (void*)dstChunk.GetElementPtrUnsafe(dstIndex);
-            Buffer.MemoryCopy(src, dst, srcCount * ElementSize, srcCount * ElementSize);
+            ref byte src = ref GetElementRefUnchecked(srcIndex);
+            ref byte dst = ref dstChunk.GetElementRefUnchecked(dstIndex);
+            Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)(srcCount * ElementSize));
         }
 
         /// <summary>
@@ -204,11 +233,8 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void CopyToUnsafe(int srcIndex, int dstIndex)
         {
-            // base ptr
-            byte* basePtr = (byte*)chunkPtr;
-            ref byte src = ref Unsafe.AsRef<byte>(basePtr + srcIndex * ElementSize);
-            ref byte dst = ref Unsafe.AsRef<byte>(basePtr + dstIndex * ElementSize);
-
+            ref byte src = ref GetElementRefUnchecked(srcIndex);
+            ref byte dst = ref GetElementRefUnchecked(dstIndex);
             Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)ElementSize);
         }
 
@@ -221,10 +247,8 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void CopyToUnsafe(int srcIndex, int srcCount, int dstIndex)
         {
-            byte* basePtr = (byte*)chunkPtr;
-            ref byte src = ref Unsafe.AsRef<byte>(basePtr + srcIndex * ElementSize);
-            ref byte dst = ref Unsafe.AsRef<byte>(basePtr + dstIndex * ElementSize);
-
+            ref byte src = ref GetElementRefUnchecked(srcIndex);
+            ref byte dst = ref GetElementRefUnchecked(dstIndex);
             Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)(srcCount * ElementSize));
         }
 
@@ -239,9 +263,8 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void CopyToUnsafe(int srcIndex, int srcCount, Chunk dstChunk, int dstIndex, int dstCount)
         {
-            ref byte src = ref Unsafe.AsRef<byte>((byte*)chunkPtr + srcIndex * ElementSize);
-            ref byte dst = ref Unsafe.AsRef<byte>((byte*)dstChunk.chunkPtr + dstIndex * ElementSize);
-
+            ref byte src = ref GetElementRefUnchecked(srcIndex);
+            ref byte dst = ref dstChunk.GetElementRefUnchecked(dstIndex);
             Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)(srcCount * ElementSize));
         }
 
@@ -260,21 +283,21 @@ namespace ExtenderApp.ECS.Components
             EnsureIndexInRange(left);
             EnsureIndexInRange(right);
 
-            byte* a = (byte*)GetElementPtrUnsafe(left);
-            byte* b = (byte*)GetElementPtrUnsafe(right);
-            int size = ElementSize;
-
             // ElementSize <= MaxElementSize (128) -> 总是可以使用 stackalloc，不产生堆分配
-            byte* tmp = stackalloc byte[size];
-            Buffer.MemoryCopy(a, tmp, size, size);
-            Buffer.MemoryCopy(b, a, size, size);
-            Buffer.MemoryCopy(tmp, b, size, size);
+            Span<byte> tmp = stackalloc byte[ElementSize];
+            ref byte t = ref MemoryMarshal.GetReference(tmp);
+            ref byte a = ref GetElementRefUnchecked(left);
+            ref byte b = ref GetElementRefUnchecked(right);
+
+            Unsafe.CopyBlockUnaligned(ref t, ref a, (uint)ElementSize);
+            Unsafe.CopyBlockUnaligned(ref a, ref b, (uint)ElementSize);
+            Unsafe.CopyBlockUnaligned(ref b, ref t, (uint)ElementSize);
 
             return true;
         }
 
         /// <summary>
-        /// 非检查版本的交换，用于已知安全的内部路径以获得更少的检查开销。 该方法使用一个固定大小的 stackalloc 缓冲区（MaxElementSize）并复制实际 ElementSize 的字节。
+        /// 非检查版本的交换，用于已知安全的内部路径以获得更少的检查开销。 该方法使用一个固定大小的 stackalloc 缓冲区（ElementSize）并复制实际 ElementSize 的字节。
         /// </summary>
         /// <param name="left">左索引。</param>
         /// <param name="right">右索引。</param>
@@ -282,12 +305,11 @@ namespace ExtenderApp.ECS.Components
         public bool SwapUnsafe(int left, int right)
         {
             if (left == right) return true;
-            byte* basePtr = (byte*)chunkPtr;
-            ref byte a = ref Unsafe.AsRef<byte>(basePtr + left * ElementSize);
-            ref byte b = ref Unsafe.AsRef<byte>(basePtr + right * ElementSize);
 
             Span<byte> tmp = stackalloc byte[ElementSize];
-            ref byte t = ref MemoryMarshal.GetReference(tmp.Slice(0, ElementSize));
+            ref byte t = ref MemoryMarshal.GetReference(tmp);
+            ref byte a = ref GetElementRefUnchecked(left);
+            ref byte b = ref GetElementRefUnchecked(right);
 
             Unsafe.CopyBlockUnaligned(ref t, ref a, (uint)ElementSize);
             Unsafe.CopyBlockUnaligned(ref a, ref b, (uint)ElementSize);
@@ -309,7 +331,7 @@ namespace ExtenderApp.ECS.Components
         {
             ThrowIfDisposed();
             EnsureInitialized();
-            return new Span<T>((void*)chunkPtr, Capacity);
+            return MemoryMarshal.CreateSpan(ref Unsafe.As<byte, T>(ref MemoryMarshal.GetArrayDataReference(_buffer)), Capacity);
         }
 
         /// <summary>
@@ -320,56 +342,21 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Span<T> GetSpanUnsafe<T>()
         {
-            return new Span<T>((void*)chunkPtr, Capacity);
+            return MemoryMarshal.CreateSpan(ref Unsafe.As<byte, T>(ref MemoryMarshal.GetArrayDataReference(_buffer)), Capacity);
         }
-
-        /// <summary>
-        /// 返回底层原始指针（用于高级互操作）。
-        /// </summary>
-        /// <returns>指向块起始处的 IntPtr 原始指针。</returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public IntPtr GetRawPointer()
-        {
-            ThrowIfDisposed();
-            EnsureInitialized();
-            return chunkPtr;
-        }
-
-        /// <summary>
-        /// 返回指定元素索引的指针（IntPtr），上层可将其转换为相应类型指针并直接读写。 包含初始化与索引范围检查。
-        /// </summary>
-        /// <param name="index">元素索引（0 基）。</param>
-        /// <returns>对应元素的指针（IntPtr）。</returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public IntPtr GetElementPtr(int index)
-        {
-            ThrowIfDisposed();
-            EnsureInitialized();
-            EnsureIndexInRange(index);
-            return IntPtr.Add(chunkPtr, index * ElementSize);
-        }
-
-        /// <summary>
-        /// 不做检查的指针获取版本（用于内部热路径）。 返回指定索引的元素指针（不进行范围和初始化检查）。
-        /// </summary>
-        /// <param name="index">元素索引（0 基）。</param>
-        /// <returns>元素在非托管内存中的指针（IntPtr）。</returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private IntPtr GetElementPtrUnsafe(int index)
-            => IntPtr.Add(chunkPtr, index * ElementSize);
 
         #endregion Get
 
         #region Ensure
 
         /// <summary>
-        /// 确保当前 chunk 已分配且已通过 Initialize 初始化 ElementSize 与 Capacity，否则抛出异常。
+        /// 确保当前 chunk 已租用数组且已通过 Initialize 初始化 ElementSize 与 Capacity，否则抛出异常。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void EnsureInitialized()
         {
-            if (chunkPtr == IntPtr.Zero)
-                throw new InvalidOperationException("chunk 内存未分配或已释放。请先使用构造函数创建块并调用 Initialize 设置元素大小与容量。");
+            if (_buffer == null)
+                throw new InvalidOperationException("chunk 未分配底层数组或已释放。请先使用构造函数创建块并调用 Initialize 设置元素大小与容量。");
 
             if (ElementSize == 0 || Capacity == 0)
                 throw new InvalidOperationException("chunk 未初始化元素大小或容量。请先调用 Initialize。");
@@ -389,32 +376,55 @@ namespace ExtenderApp.ECS.Components
         #endregion Ensure
 
         /// <summary>
-        /// 将外部源内存复制到当前块的起始位置。 该方法直接调用内存拷贝，不在堆上分配临时缓冲。
+        /// 获取指定元素在底层数组中的字节引用（不做任何检查）。 仅在已确认初始化和索引合法的内部热路径使用。
         /// </summary>
-        /// <param name="offset">目标偏移（位数）。</param>
-        /// <param name="source">源内存指针。</param>
-        /// <param name="count">要复制的字节数。</param>
+        /// <param name="index">元素索引（0 基）。</param>
+        /// <returns>该元素起始字节的引用。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void CopiedUnsafe(int offset, nint source, int count)
+        private ref byte GetElementRefUnchecked(int index)
+            => ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_buffer), index * ElementSize);
+
+        /// <summary>
+        /// 将外部源数据（字节视图）复制到当前块指定元素的起始位置。 该方法直接调用内存拷贝，不在堆上分配临时缓冲。
+        /// </summary>
+        /// <param name="offset">目标元素偏移（元素索引）。</param>
+        /// <param name="source">源字节数据。</param>
+        /// <param name="count">要复制的字节数（不得超过 source 长度）。</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void CopiedUnsafe(int offset, scoped ReadOnlySpan<byte> source, int count)
         {
-            NativeMemory.Copy((void*)source, (void*)IntPtr.Add(chunkPtr, offset * ElementSize), (nuint)count);
+            if (count > source.Length)
+                throw new ArgumentException("源数据长度不足。", nameof(source));
+
+            ref byte dst = ref GetElementRefUnchecked(offset);
+            ref byte src = ref MemoryMarshal.GetReference(source);
+            Unsafe.CopyBlockUnaligned(ref dst, ref src, (uint)count);
         }
 
         public override string ToString() => $"chunk: Capacity={Capacity}, ElementSize={ElementSize}, IsDisposed={IsDisposed}";
 
         /// <summary>
-        /// 释放非托管内存。
+        /// 释放底层字节数组：将其归还给租用它的数组池，以便后续 chunk 复用。
         /// </summary>
         protected override void DisposeUnmanagedResources()
         {
-            if (chunkPtr != IntPtr.Zero)
-            {
-                NativeMemory.Free((void*)chunkPtr);
-                chunkPtr = IntPtr.Zero;
-            }
+            ReturnBuffer();
 
             ElementSize = 0;
             base.DisposeUnmanagedResources();
+        }
+
+        /// <summary>
+        /// 把当前持有的字节数组归还给对应的数组池并清理引用。 未租用数组或已归还时不做任何操作。
+        /// </summary>
+        private void ReturnBuffer()
+        {
+            if (_buffer == null)
+                return;
+
+            _pool.Return(_buffer);
+            _buffer = null!;
+            _pool = null!;
         }
     }
 }

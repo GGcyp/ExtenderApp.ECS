@@ -1,17 +1,17 @@
-﻿using System.Runtime.InteropServices;
+using System.Buffers;
 using ExtenderApp.ECS;
 
 namespace ExtenderApp.ECS.Commands
 {
     /// <summary>
-    /// 段数据结构：持有非托管内存并维护原子游标。
+    /// 段数据结构：持有从数组池租用的字节数组并维护原子游标。
     /// </summary>
-    internal sealed unsafe class CommandBufferChunk : DisposableObject
+    internal sealed class CommandBufferChunk : DisposableObject
     {
         /// <summary>
-        /// 非托管内存指针（字节）。
+        /// 段字节缓冲区（从 <see cref="ArrayPool{T}.Shared" /> 租用，实际长度可能大于 <see cref="Capacity" />）。
         /// </summary>
-        public readonly byte* Ptr;
+        public byte[] Buffer;
 
         /// <summary>
         /// 段容量（字节）。
@@ -31,7 +31,7 @@ namespace ExtenderApp.ECS.Commands
         public CommandBufferChunk(int capacity)
         {
             Capacity = capacity;
-            Ptr = (byte*)NativeMemory.Alloc((nuint)capacity);
+            Buffer = ArrayPool<byte>.Shared.Rent(capacity);
             _cursor = 0;
         }
 
@@ -57,9 +57,10 @@ namespace ExtenderApp.ECS.Commands
 
         protected override void DisposeManagedResources()
         {
-            if (Ptr != null)
+            if (Buffer != null)
             {
-                NativeMemory.Free(Ptr);
+                ArrayPool<byte>.Shared.Return(Buffer);
+                Buffer = null!;
             }
 
             base.DisposeManagedResources();

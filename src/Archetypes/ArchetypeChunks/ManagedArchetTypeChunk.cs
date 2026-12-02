@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 
 namespace ExtenderApp.ECS.Archetypes
 {
@@ -41,9 +41,9 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 将外部内存的不安全复制（native 来源）复制到本块指定位置，用于高性能拷贝场景。 当前尚未实现，调用将抛出 <see cref="NotImplementedException" />。
+        /// 引用类型（或含引用的）组件不支持按字节拷贝到托管数组，调用将抛出 <see cref="NotImplementedException" />。
         /// </summary>
-        public override void CopiedUnsafe(int localIndex, nint soure, int count) => throw new NotImplementedException();
+        public override void CopiedUnsafe(int localIndex, ReadOnlySpan<byte> source, int count) => throw new NotImplementedException();
 
         /// <summary>
         /// 获取指定本地索引处的组件副本（按值返回）。

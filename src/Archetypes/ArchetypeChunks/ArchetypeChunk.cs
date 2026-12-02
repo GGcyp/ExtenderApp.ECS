@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Components;
 
@@ -208,12 +208,12 @@ namespace ExtenderApp.ECS.Archetypes
         protected abstract void RemoveAtProtected(int localIndex);
 
         /// <summary>
-        /// 复制指定数量的数据从源指针到当前块的底层 chunk 内存。 注意：调用前应确保块已初始化且 soure 指向的数据大小不超过当前块剩余容量。 该方法直接调用底层 chunk 的 CopiedUnsafe 实现，适用于在批量添加或迁移数据时执行高效的内存复制。
+        /// 复制指定数量的字节数据从源 span 到当前块的底层存储。 注意：调用前应确保块已初始化且源数据大小不超过当前块剩余容量。 该方法直接调用底层 chunk 的 CopiedUnsafe 实现，适用于在批量添加或迁移数据时执行高效的内存复制。
         /// </summary>
         /// <param name="localIndex">当前块内的局部索引，表示复制数据的起始位置。</param>
-        /// <param name="soure">数据源。</param>
-        /// <param name="count">元素个数。</param>
-        public abstract void CopiedUnsafe(int localIndex, nint soure, int count);
+        /// <param name="source">数据源（字节视图）。</param>
+        /// <param name="count">要复制的字节数。</param>
+        public abstract void CopiedUnsafe(int localIndex, ReadOnlySpan<byte> source, int count);
 
         /// <summary>
         /// 将底层 chunk 归还到池中并清理状态（EntityCount 重置）。

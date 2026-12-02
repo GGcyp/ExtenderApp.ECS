@@ -1,4 +1,5 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using ExtenderApp.ECS.Components;
 
 namespace ExtenderApp.ECS.Archetypes
@@ -141,7 +142,8 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 创建新的 <see cref="ArchetypeChunk{T}" /> 实例的工厂方法，根据 T1 的类型选择托管或非托管实现。
+        /// 创建新的 <see cref="ArchetypeChunk{T}" /> 实例的工厂方法，根据 T1 的类型选择字节存储或托管存储实现。
+        /// 注意：含引用字段的结构体不能按字节存储（GC 无法跟踪其中的引用），须走托管数组实现。
         /// </summary>
         /// <param name="isSingle"> 指示是否为单例组件块。 </param>
         /// <returns> 返回一个用于创建 <see cref="ArchetypeChunk{T}" /> 实例的委托。 </returns>
@@ -151,7 +153,7 @@ namespace ExtenderApp.ECS.Archetypes
             {
                 return static (p) => new SingleManagerArchetTypeChunk<T>(p);
             }
-            else if (typeof(T).IsValueType)
+            else if (typeof(T).IsValueType && !RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
                 return static (p) => new UnmanagedArchetTypeChunk<T>(p);
             }

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
 namespace ExtenderApp.ECS.Archetypes
 {
@@ -16,7 +16,7 @@ namespace ExtenderApp.ECS.Archetypes
             component = default!;
         }
 
-        public override void CopiedUnsafe(int localIndex, nint soure, int count)
+        public override void CopiedUnsafe(int localIndex, ReadOnlySpan<byte> source, int count)
         {
             throw new NotImplementedException();
         }

@@ -13,11 +13,11 @@ namespace ExtenderApp.ECS.Commands
     /// - 写入采用分段 arena（CommandBufferChunk），支持并发通过原子预留（CAS）追加字节；
     /// - 每条命令采用固定头部 <see cref="EntityCommandHead"/>，随后为目标实体字段（占位或真实实体），以及可选的数据区；
     /// - 当命令需要包含二进制数据（例如组件数据或查询描述符）时，会在头部的 <c>DataLength</c> 字段中注明字节长度；回放方须据此安全读取；
-    /// - 回放后必须调用存储的 Clear/Dispose 路径以释放分配的非托管内存。
+    /// - 回放后必须调用存储的 Clear/Dispose 路径以归还租用的数组缓冲。
     /// 
     /// 线程安全：该类的写入方法均为线程安全（适用于多个写线程并发向同一缓冲追加），但回放必须在主线程进行以保证实体/原型数据一致性。
     /// </summary>
-    public sealed unsafe class EntityCommandBuffer
+    public sealed class EntityCommandBuffer
     {
         /// <summary>
         /// 底层存储：用于管理已封存和当前活动的 chunk，并提供原子获取写入区的能力。
@@ -185,7 +185,7 @@ namespace ExtenderApp.ECS.Commands
             int required = headSize + entitySize + dataLength; // head + placeholder entity + data
 
             var seg = _storage.GetBufferChunk(required, out int offset);
-            var span = new Span<byte>(seg.Ptr, seg.Capacity);
+            var span = seg.Buffer.AsSpan(0, seg.Capacity);
 
             EntityCommandHead head = new(EntityCommandType.DestroyEntitiesForQuery, dataLenByte);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
@@ -220,7 +220,7 @@ namespace ExtenderApp.ECS.Commands
             int required = headSize + entitySize + dataLength;
 
             var seg = _storage.GetBufferChunk(required, out int offset);
-            var span = new Span<byte>(seg.Ptr, seg.Capacity);
+            var span = seg.Buffer.AsSpan(0, seg.Capacity);
             EntityCommandHead head = new(EntityCommandType.AddRelation, dataLenByte);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
             MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in target);
@@ -239,7 +239,7 @@ namespace ExtenderApp.ECS.Commands
 
             var seg = _storage.GetBufferChunk(required, out int offset);
 
-            var span = new Span<byte>(seg.Ptr, seg.Capacity);
+            var span = seg.Buffer.AsSpan(0, seg.Capacity);
             EntityCommandHead head = new(type, 0);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
             MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in target);
@@ -255,7 +255,7 @@ namespace ExtenderApp.ECS.Commands
             int required = headSize + entitySize + 2; // head + entity + typeIndex
 
             var seg = _storage.GetBufferChunk(required, out int offset);
-            var span = new Span<byte>(seg.Ptr, seg.Capacity);
+            var span = seg.Buffer.AsSpan(0, seg.Capacity);
             EntityCommandHead head = new(type, 0);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
             MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in target);
@@ -271,7 +271,7 @@ namespace ExtenderApp.ECS.Commands
             int required = headSize + entitySize + 2 + dataLength; // head + entity + typeIndex + data
 
             var seg = _storage.GetBufferChunk(required, out int offset);
-            var span = new Span<byte>(seg.Ptr, seg.Capacity);
+            var span = seg.Buffer.AsSpan(0, seg.Capacity);
             EntityCommandHead head = new(type, dataLenByte);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
             MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in entity);
@@ -291,7 +291,7 @@ namespace ExtenderApp.ECS.Commands
             int required = headSize + entitySize + 2 + dataLength; // head + entity + typeIndex + data
 
             var seg = _storage.GetBufferChunk(required, out int offset);
-            var span = new Span<byte>(seg.Ptr, seg.Capacity);
+            var span = seg.Buffer.AsSpan(0, seg.Capacity);
             EntityCommandHead head = new(type, dataLenByte);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
             MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in target);

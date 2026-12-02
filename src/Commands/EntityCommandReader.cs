@@ -115,7 +115,7 @@ namespace ExtenderApp.ECS.Commands
         /// <summary>
         /// 解析单个 chunk 并执行其中的命令。方法内部对每条命令做边界检查并调用对应的 Apply* 方法。 注意：该方法假设调用方在主线程，并且 chunk 内容来源可信（由命令缓冲写入端保证格式）。
         /// </summary>
-        private unsafe void ParseChunk(CommandBufferChunk chunk, int usedBytes)
+        private void ParseChunk(CommandBufferChunk chunk, int usedBytes)
         {
             if (chunk == null || usedBytes <= 0)
                 return;
@@ -123,7 +123,7 @@ namespace ExtenderApp.ECS.Commands
             int headSize = Marshal.SizeOf<EntityCommandHead>();
             int entitySize = Unsafe.SizeOf<Entity>();
             int readableLength = Math.Min(usedBytes, chunk.Capacity);
-            ReadOnlySpan<byte> span = new(chunk.Ptr, readableLength);
+            ReadOnlySpan<byte> span = chunk.Buffer.AsSpan(0, readableLength);
 
             int offset = 0;
             while (offset + headSize + entitySize <= span.Length)
@@ -169,12 +169,8 @@ namespace ExtenderApp.ECS.Commands
                                 return;
 
                             var ct = ComponentType.GetCommandType(typeIndex);
-                            nint dataPtr;
-                            fixed (byte* src = &MemoryMarshal.GetReference(span.Slice(offset, dataLen)))
-                            {
-                                dataPtr = (nint)src;
-                                ApplySetLike(target, ct, dataPtr, dataLen);
-                            }
+                            ReadOnlySpan<byte> data = span.Slice(offset, dataLen);
+                            ApplySetLike(target, ct, data, dataLen);
 
                             offset += dataLen;
                             break;
@@ -332,7 +328,11 @@ namespace ExtenderApp.ECS.Commands
         /// <summary>
         /// 类似 AddComponent，但带二进制数据拷贝（Set/SetLike）。 当目标实体当前原型已包含该组件且掩码不变时，仅在原地覆盖该列数据（不迁移）。
         /// </summary>
-        private void ApplySetLike(Entity target, ComponentType ct, nint dataPtr, int dataSize)
+        /// <param name="target">目标实体。</param>
+        /// <param name="ct">组件类型。</param>
+        /// <param name="data">组件序列化字节数据。</param>
+        /// <param name="dataSize">要拷贝的字节数。</param>
+        private void ApplySetLike(Entity target, ComponentType ct, ReadOnlySpan<byte> data, int dataSize)
         {
             //创建实体
             if (target.IsVirtual && !TryAccessRealityEntity(target, out target, true))
@@ -348,7 +348,7 @@ namespace ExtenderApp.ECS.Commands
                     if (dataSize > 0 &&
                         archetype.TryGetChunk(ct, archetypeIndex, out var inPlaceChunk, out var inPlaceLocalIndex))
                     {
-                        inPlaceChunk.CopiedUnsafe(inPlaceLocalIndex, dataPtr, dataSize);
+                        inPlaceChunk.CopiedUnsafe(inPlaceLocalIndex, data, dataSize);
                     }
 
                     return;
@@ -361,7 +361,7 @@ namespace ExtenderApp.ECS.Commands
 
             if (dataSize > 0 && newArchetype.TryGetChunk(ct, newIndex, out var chunk, out var localIndex))
             {
-                chunk.CopiedUnsafe(localIndex, dataPtr, dataSize);
+                chunk.CopiedUnsafe(localIndex, data, dataSize);
             }
         }
 

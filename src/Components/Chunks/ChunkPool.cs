@@ -1,13 +1,13 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using ExtenderApp.ECS;
 
 namespace ExtenderApp.ECS.Components
 {
     /// <summary>
-    /// 非托管内存块（chunk）的简单对象池。
+    /// 数据块（chunk）的简单对象池。
     ///
     /// 设计目标：
-    /// - 复用 chunk 实例以减少频繁分配/释放非托管内存的成本；
+    /// - 复用 chunk 实例以减少频繁创建/回收块对象的成本（底层字节数组由 <see cref="Chunk"/> 内部通过 ArrayPool 复用）;
     /// - 使用一个快速的单元素槽（lastChunk）作为无锁 fast-path；
     /// - 使用一个线程安全的 ConcurrentQueue 作为备用缓冲区，容量受 MaxPoolSize 限制；
     /// - 当池已满时，归还的 chunk 会被立即释放（Dispose），防止内存无限增长。
