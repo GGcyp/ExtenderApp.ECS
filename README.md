@@ -12,6 +12,7 @@
 - **World**：实体创建/销毁、组件读写、共享组件、命令缓冲与系统组调度。
 - **查询**：`Query<T1,...,T5>()`、`EntityQueryBuilder` / `With<...>()`、`EntityQueryRow` 行遍历（`Deconstruct` / `DeconstructRefs`）。
 - **系统**：`ISystem` 生命周期（`OnCreate` / `OnStart` / `OnUpdate` / `OnStop` / `OnDestroy`），`IParallelSystem<...>` + `AddParallelSystem` 并行遍历。
+- **作业屏障**：并行作业可挂到类型标记屏障，主线程系统注册时声明前置依赖，运行前等待对应作业完成。
 - **线程**：`World` 与 `SystemUpdateContext` 相关 API 需在主线程使用（内部会做检测）。
 
 ---
@@ -142,7 +143,7 @@ world.DestroySystems();
 
 实现 `IParallelSystem<T1,...>`，在 `OnUpdate(JobEntityQuery<...> queryResult, ref SystemUpdateContext updateContext)` 中遍历 `queryResult`。在主线程系统的 `OnUpdate` 里通过 `updateContext.AddParallelSystem<TSystem, T1, ...>()` 注册作业。
 
-结构性变更应写入 `SystemUpdateContext.CommandBuffer`，由框架在回放阶段应用。详细约定见接口 XML 注释与 `test/ECSTest` 中的示例（如 `PositionParallelAccumulator`）。
+结构性变更应写入 `SystemUpdateContext.CommandBuffer`，由框架在回放阶段应用。详细约定见接口 XML 注释与 `test/ECSTest` 中的示例（如 `WorldSystemBarrierTests` 中的并行作业与屏障用法）。
 
 ---
 
@@ -162,7 +163,7 @@ world.AddDefaultFrameSystem<ReadPhysicsSystem, PhysicsBarrier>();
 
 - **提交 API**：`AddParallelSystem<TSystem, T1, TBarrier>()`（含带系统状态重载）；任意屏障也可用 `Type` 参数形式，如 `AddParallelSystem<TSystem, T1>(typeof(PhysicsBarrier))`。
 - **等待 API**：`AddDefaultFrameSystem` / `AddRenderingFrameSystem` / `AddFixedUpdateSystem` 的 `<TSystem, TBarrier>`、`<TSystem, TBarrier1, TBarrier2>`、`<TSystem, TBarrier1, TBarrier2, TBarrier3>` 泛型重载，以及 `params Type[]` 重载（任意数量屏障）。
-- **语义**：声明依赖的系统运行前，主线程阻塞等待对应屏障的未完成作业归零（等待期间协助执行作业排空，不影响其他屏障的作业并行）；该屏障本帧未提交任何作业时静默跳过；等待超过 60 秒抛出异常。
+- **语义**：声明依赖的系统运行前，主线程阻塞等待对应屏障的未完成作业归零（等待期间协助执行作业排空，不会等待其他屏障的作业）；该屏障本帧未提交任何作业时静默跳过；等待超过 60 秒抛出异常。
 - 不挂屏障的 `AddParallelSystem` 行为不变：仍在调度组末尾统一等待。
 
 
