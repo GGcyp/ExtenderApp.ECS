@@ -83,9 +83,10 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         /// <typeparam name="TSystem">系统类型</typeparam>
         /// <param name="system">系统实例</param>
-        public void AddSystem<TSystem>(TSystem system) where TSystem : struct, ISystem
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的作业完成。</param>
+        public void AddSystem<TSystem>(TSystem system, Type[]? afterBarriers = null) where TSystem : struct, ISystem
         {
-            var ctx = new SystemSchedulerContext<TSystem>(system, typeof(TSystem).Name, parallelScheduler);
+            var ctx = new SystemSchedulerContext<TSystem>(system, typeof(TSystem).Name, parallelScheduler, afterBarriers);
             _groups.Add(ctx);
         }
 
@@ -95,9 +96,10 @@ namespace ExtenderApp.ECS.Systems
         /// <typeparam name="TSystem">系统类型</typeparam>
         /// <param name="system">系统实例</param>
         /// <param name="name">系统名称</param>
-        public void AddSystem<TSystem>(TSystem system, string name) where TSystem : struct, ISystem
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的作业完成。</param>
+        public void AddSystem<TSystem>(TSystem system, string name, Type[]? afterBarriers = null) where TSystem : struct, ISystem
         {
-            var ctx = new SystemSchedulerContext<TSystem>(system, name, parallelScheduler);
+            var ctx = new SystemSchedulerContext<TSystem>(system, name, parallelScheduler, afterBarriers);
             _groups.Add(ctx);
         }
 
@@ -128,6 +130,12 @@ namespace ExtenderApp.ECS.Systems
                 updateContext.FrameIndex);
             foreach (var group in _groups)
             {
+                if (group.AfterBarriers.Length > 0)
+                {
+                    foreach (var barrier in group.AfterBarriers)
+                        parallelScheduler.WaitUntilBarrierCompleted(barrier);
+                }
+
                 group.OnUpdate(ref systemUpdateContext);
             }
 

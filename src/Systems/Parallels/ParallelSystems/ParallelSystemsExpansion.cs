@@ -159,7 +159,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="queryCore">实体查询核心</param>
         /// <param name="systemUpdateContext">系统更新上下文</param>
         /// <param name="system">系统实例</param>
-        public static void AddWorkItem<TSystem>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default)
+        public static void AddWorkItem<TSystem>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem
         {
             var head = queryCore.GetArchetypeSegmentHead();
@@ -175,20 +175,20 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 int total = entities.Count;
                 if (total == 0)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlyFull(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlyFull(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
                 int preset = PresetMergedSegmentCount;
                 if (total <= preset)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, 0, total), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, 0, total), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, 0, preset), systemUpdateContext, system));
+                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, 0, preset), systemUpdateContext, system), barrier);
                 for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, i, 1), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, i, 1), systemUpdateContext, system), barrier);
             }
         }
 
@@ -201,7 +201,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="queryCore">实体查询核心</param>
         /// <param name="systemUpdateContext">系统更新上下文</param>
         /// <param name="system">系统实例</param>
-        public static void AddWorkItem<TSystem, T1>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default)
+        public static void AddWorkItem<TSystem, T1>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
         {
             var head = queryCore.GetArchetypeSegmentHead();
@@ -215,7 +215,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 var archetype = archetypeSegment.Archetype;
                 if (!TryGetAligned1<T1>(archetype, out var chunkList, out var total))
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1FallbackFull<T1>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1FallbackFull<T1>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
@@ -223,19 +223,19 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1FallbackFull<T1>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1FallbackFull<T1>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
                 if (total <= preset)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, 0, total), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, 0, total), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, 0, preset), systemUpdateContext, system));
+                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, 0, preset), systemUpdateContext, system), barrier);
                 for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, i, 1), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, i, 1), systemUpdateContext, system), barrier);
             }
         }
 
@@ -249,7 +249,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="queryCore">实体查询核心</param>
         /// <param name="systemUpdateContext">系统更新上下文</param>
         /// <param name="system">系统实例</param>
-        public static void AddWorkItem<TSystem, T1, T2>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default)
+        public static void AddWorkItem<TSystem, T1, T2>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
         {
             var head = queryCore.GetArchetypeSegmentHead();
@@ -263,7 +263,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 var archetype = archetypeSegment.Archetype;
                 if (!TryGetAligned2<T1, T2>(archetype, out var l1, out var l2, out var total))
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2FallbackFull<T1, T2>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2FallbackFull<T1, T2>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
@@ -271,19 +271,19 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2FallbackFull<T1, T2>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2FallbackFull<T1, T2>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
                 if (total <= preset)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, 0, total), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, 0, total), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, 0, preset), systemUpdateContext, system));
+                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, 0, preset), systemUpdateContext, system), barrier);
                 for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, i, 1), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, i, 1), systemUpdateContext, system), barrier);
             }
         }
 
@@ -298,7 +298,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="queryCore">实体查询核心</param>
         /// <param name="systemUpdateContext">系统更新上下文</param>
         /// <param name="system">系统实例</param>
-        public static void AddWorkItem<TSystem, T1, T2, T3>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default)
+        public static void AddWorkItem<TSystem, T1, T2, T3>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
         {
             var head = queryCore.GetArchetypeSegmentHead();
@@ -312,7 +312,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 var archetype = archetypeSegment.Archetype;
                 if (!TryGetAligned3<T1, T2, T3>(archetype, out var l1, out var l2, out var l3, out var total))
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3FallbackFull<T1, T2, T3>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3FallbackFull<T1, T2, T3>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
@@ -320,19 +320,19 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3FallbackFull<T1, T2, T3>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3FallbackFull<T1, T2, T3>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
                 if (total <= preset)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, 0, total), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, 0, total), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, 0, preset), systemUpdateContext, system));
+                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, 0, preset), systemUpdateContext, system), barrier);
                 for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, i, 1), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, i, 1), systemUpdateContext, system), barrier);
             }
         }
 
@@ -348,7 +348,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="queryCore">实体查询核心</param>
         /// <param name="systemUpdateContext">系统更新上下文</param>
         /// <param name="system">系统实例</param>
-        public static void AddWorkItem<TSystem, T1, T2, T3, T4>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default)
+        public static void AddWorkItem<TSystem, T1, T2, T3, T4>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
         {
             var head = queryCore.GetArchetypeSegmentHead();
@@ -362,7 +362,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 var archetype = archetypeSegment.Archetype;
                 if (!TryGetAligned4<T1, T2, T3, T4>(archetype, out var l1, out var l2, out var l3, out var l4, out var total))
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4FallbackFull<T1, T2, T3, T4>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4FallbackFull<T1, T2, T3, T4>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
@@ -370,19 +370,19 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4FallbackFull<T1, T2, T3, T4>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4FallbackFull<T1, T2, T3, T4>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
                 if (total <= preset)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, 0, total), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, 0, total), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, 0, preset), systemUpdateContext, system));
+                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, 0, preset), systemUpdateContext, system), barrier);
                 for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, i, 1), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, i, 1), systemUpdateContext, system), barrier);
             }
         }
 
@@ -399,7 +399,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="queryCore">实体查询核心</param>
         /// <param name="systemUpdateContext">系统更新上下文</param>
         /// <param name="system">系统实例</param>
-        public static void AddWorkItem<TSystem, T1, T2, T3, T4, T5>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default)
+        public static void AddWorkItem<TSystem, T1, T2, T3, T4, T5>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
         {
             var head = queryCore.GetArchetypeSegmentHead();
@@ -413,7 +413,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 var archetype = archetypeSegment.Archetype;
                 if (!TryGetAligned5<T1, T2, T3, T4, T5>(archetype, out var l1, out var l2, out var l3, out var l4, out var l5, out var total))
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5FallbackFull<T1, T2, T3, T4, T5>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5FallbackFull<T1, T2, T3, T4, T5>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
@@ -421,19 +421,19 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5FallbackFull<T1, T2, T3, T4, T5>(archetype), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5FallbackFull<T1, T2, T3, T4, T5>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
                 if (total <= preset)
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, 0, total), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, 0, total), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, 0, preset), systemUpdateContext, system));
+                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, 0, preset), systemUpdateContext, system), barrier);
                 for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, i, 1), systemUpdateContext, system));
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, i, 1), systemUpdateContext, system), barrier);
             }
         }
     }

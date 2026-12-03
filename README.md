@@ -144,6 +144,27 @@ world.DestroySystems();
 
 结构性变更应写入 `SystemUpdateContext.CommandBuffer`，由框架在回放阶段应用。详细约定见接口 XML 注释与 `test/ECSTest` 中的示例（如 `PositionParallelAccumulator`）。
 
+---
+
+## 作业屏障（并行系统前置依赖）
+
+并行作业提交即执行；若某个主线程系统需要读取先前提交作业的结果，可用「屏障」声明前置依赖：框架在该系统运行前等待指定屏障上的作业全部完成。
+
+```csharp
+public struct PhysicsBarrier { }   // 屏障标记（空结构体，仅作编译期标识）
+
+// 提交侧：在主线程系统内把并行作业挂到 PhysicsBarrier（T1～T5 均有泛型屏障重载）
+updateContext.AddParallelSystem<MoveJob, Position, PhysicsBarrier>();
+
+// 等待侧：注册系统时声明依赖；运行前框架等待该屏障上的作业完成
+world.AddDefaultFrameSystem<ReadPhysicsSystem, PhysicsBarrier>();
+```
+
+- **提交 API**：`AddParallelSystem<TSystem, T1, TBarrier>()`（含带系统状态重载）；任意屏障也可用 `Type` 参数形式，如 `AddParallelSystem<TSystem, T1>(typeof(PhysicsBarrier))`。
+- **等待 API**：`AddDefaultFrameSystem` / `AddRenderingFrameSystem` / `AddFixedUpdateSystem` 的 `<TSystem, TBarrier>`、`<TSystem, TBarrier1, TBarrier2>`、`<TSystem, TBarrier1, TBarrier2, TBarrier3>` 泛型重载，以及 `params Type[]` 重载（任意数量屏障）。
+- **语义**：声明依赖的系统运行前，主线程阻塞等待对应屏障的未完成作业归零（等待期间协助执行作业排空，不影响其他屏障的作业并行）；该屏障本帧未提交任何作业时静默跳过；等待超过 60 秒抛出异常。
+- 不挂屏障的 `AddParallelSystem` 行为不变：仍在调度组末尾统一等待。
+
 
 ---
 

@@ -17,10 +17,16 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         internal string Name { get; }
 
-        protected SystemSchedulerContext(string name, ParallelJobManager? jobManager = null)
+        /// <summary>
+        /// 系统声明的前置作业屏障标记类型数组：调度组在该系统执行前依次等待各屏障上的并行作业完成。具体数组类型保证 foreach 零分配。
+        /// </summary>
+        internal Type[] AfterBarriers { get; }
+
+        protected SystemSchedulerContext(string name, ParallelJobManager? jobManager = null, Type[]? afterBarriers = null)
         {
             Name = name;
             JobManager = jobManager!;
+            AfterBarriers = afterBarriers ?? Array.Empty<Type>();
         }
 
         /// <summary>
@@ -61,19 +67,19 @@ namespace ExtenderApp.ECS.Systems
     {
         private TSystem _system;
 
-        public SystemSchedulerContext(in TSystem system) : this(system, typeof(TSystem).Name, null)
+        public SystemSchedulerContext(in TSystem system) : this(system, typeof(TSystem).Name, null, null)
         {
         }
 
-        public SystemSchedulerContext(in TSystem system, string name) : this(system, name, null)
+        public SystemSchedulerContext(in TSystem system, string name) : this(system, name, null, null)
         {
         }
 
-        public SystemSchedulerContext(in TSystem system, ParallelJobManager? jobManager) : this(system, typeof(TSystem).Name, jobManager)
+        public SystemSchedulerContext(in TSystem system, ParallelJobManager? jobManager) : this(system, typeof(TSystem).Name, jobManager, null)
         {
         }
 
-        public SystemSchedulerContext(in TSystem system, string name, ParallelJobManager? jobManager) : base(name, jobManager)
+        public SystemSchedulerContext(in TSystem system, string name, ParallelJobManager? jobManager, Type[]? afterBarriers = null) : base(name, jobManager, afterBarriers)
             => _system = system;
 
         protected override void OnCreateProtected(ref SystemCreateContext createContext)

@@ -75,20 +75,77 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 向默认每帧组注册系统。
         /// </summary>
-        public void AddDefaultFrameSystem<TSystem>() where TSystem : ISystem, new()
-            => SGManager.AddSystem<TSystem>(WorldSystemGroupNames.DefaultGroup);
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型（如 <c>typeof(PhysicsBarrier)</c>）；运行前等待这些屏障上的并行作业完成。</param>
+        public void AddDefaultFrameSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
+            => SGManager.AddSystem<TSystem>(WorldSystemGroupNames.DefaultGroup, afterBarriers);
+
+        /// <summary>
+        /// 向默认每帧组注册系统，并声明其依赖屏障 <typeparamref name="TBarrier"/>（该屏障上的并行作业完成后才运行本系统）。
+        /// </summary>
+        public void AddDefaultFrameSystem<TSystem, TBarrier>() where TSystem : ISystem, new() where TBarrier : struct
+            => AddDefaultFrameSystem<TSystem>(typeof(TBarrier));
+
+        /// <summary>
+        /// 向默认每帧组注册系统，并声明其依赖两个屏障。
+        /// </summary>
+        public void AddDefaultFrameSystem<TSystem, TBarrier1, TBarrier2>() where TSystem : ISystem, new() where TBarrier1 : struct where TBarrier2 : struct
+            => AddDefaultFrameSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2));
+
+        /// <summary>
+        /// 向默认每帧组注册系统，并声明其依赖三个屏障。
+        /// </summary>
+        public void AddDefaultFrameSystem<TSystem, TBarrier1, TBarrier2, TBarrier3>() where TSystem : ISystem, new() where TBarrier1 : struct where TBarrier2 : struct where TBarrier3 : struct
+            => AddDefaultFrameSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2), typeof(TBarrier3));
 
         /// <summary>
         /// 向呈现每帧组（名 <see cref="WorldSystemGroupNames.PresentationGroup"/>）注册系统。
         /// </summary>
-        public void AddRenderingFrameSystem<TSystem>() where TSystem : ISystem, new()
-            => SGManager.AddSystem<TSystem>(WorldSystemGroupNames.PresentationGroup);
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
+        public void AddRenderingFrameSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
+            => SGManager.AddSystem<TSystem>(WorldSystemGroupNames.PresentationGroup, afterBarriers);
+
+        /// <summary>
+        /// 向呈现每帧组注册系统，并声明其依赖屏障 <typeparamref name="TBarrier"/>。
+        /// </summary>
+        public void AddRenderingFrameSystem<TSystem, TBarrier>() where TSystem : ISystem, new() where TBarrier : struct
+            => AddRenderingFrameSystem<TSystem>(typeof(TBarrier));
+
+        /// <summary>
+        /// 向呈现每帧组注册系统，并声明其依赖两个屏障。
+        /// </summary>
+        public void AddRenderingFrameSystem<TSystem, TBarrier1, TBarrier2>() where TSystem : ISystem, new() where TBarrier1 : struct where TBarrier2 : struct
+            => AddRenderingFrameSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2));
+
+        /// <summary>
+        /// 向呈现每帧组注册系统，并声明其依赖三个屏障。
+        /// </summary>
+        public void AddRenderingFrameSystem<TSystem, TBarrier1, TBarrier2, TBarrier3>() where TSystem : ISystem, new() where TBarrier1 : struct where TBarrier2 : struct where TBarrier3 : struct
+            => AddRenderingFrameSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2), typeof(TBarrier3));
 
         /// <summary>
         /// 向固定步长组（名 <see cref="WorldSystemGroupNames.FixedGroup"/>）注册系统。
         /// </summary>
-        public void AddFixedUpdateSystem<TSystem>() where TSystem : ISystem, new()
-            => SGManager.AddFixedSystem<TSystem>();
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
+        public void AddFixedUpdateSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
+            => SGManager.AddFixedSystem<TSystem>(afterBarriers);
+
+        /// <summary>
+        /// 向固定步长组注册系统，并声明其依赖屏障 <typeparamref name="TBarrier"/>。
+        /// </summary>
+        public void AddFixedUpdateSystem<TSystem, TBarrier>() where TSystem : ISystem, new() where TBarrier : struct
+            => AddFixedUpdateSystem<TSystem>(typeof(TBarrier));
+
+        /// <summary>
+        /// 向固定步长组注册系统，并声明其依赖两个屏障。
+        /// </summary>
+        public void AddFixedUpdateSystem<TSystem, TBarrier1, TBarrier2>() where TSystem : ISystem, new() where TBarrier1 : struct where TBarrier2 : struct
+            => AddFixedUpdateSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2));
+
+        /// <summary>
+        /// 向固定步长组注册系统，并声明其依赖三个屏障。
+        /// </summary>
+        public void AddFixedUpdateSystem<TSystem, TBarrier1, TBarrier2, TBarrier3>() where TSystem : ISystem, new() where TBarrier1 : struct where TBarrier2 : struct where TBarrier3 : struct
+            => AddFixedUpdateSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2), typeof(TBarrier3));
 
         /// <summary>
         /// 在单帧内完整驱动所有每帧系统组（含模拟与渲染组），回放命令缓冲，并将内部时间与 <see cref="SystemUpdateContext.FrameIndex"/> 的权威值各推进一帧。

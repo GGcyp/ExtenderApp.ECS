@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS;
+using ExtenderApp.ECS;
 using ExtenderApp.ECS.Abstract;
 
 namespace ExtenderApp.ECS.Systems
@@ -56,10 +56,11 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
         /// <param name="name">须为 <see cref="WorldSystemGroupNames" /> 中之一。</param>
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
         /// <exception cref="ArgumentException">当 <paramref name="name" /> 不是已知的内置组名时抛出。</exception>
-        public void AddSystem<TSystem>(string name) where TSystem : ISystem, new()
+        public void AddSystem<TSystem>(string name, params Type[]? afterBarriers) where TSystem : ISystem, new()
         {
-            SystemSchedulerContext<TSystem> context = new(new TSystem());
+            SystemSchedulerContext<TSystem> context = new(new TSystem(), typeof(TSystem).Name, null, afterBarriers);
             if (name == WorldSystemGroupNames.DefaultGroup)
                 _defaultFrameGroup.AddSystem(context);
             else if (name == WorldSystemGroupNames.PresentationGroup)
@@ -74,10 +75,11 @@ namespace ExtenderApp.ECS.Systems
         /// 向固定步长组注册系统（与按名注册到 <see cref="WorldSystemGroupNames.FixedGroup" /> 等价，供 <see cref="World.AddFixedUpdateSystem{TSystem}" /> 使用）。
         /// </summary>
         /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
-        public void AddFixedSystem<TSystem>() where TSystem : ISystem, new()
+        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
+        public void AddFixedSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
         {
             var system = new TSystem();
-            SystemSchedulerContext<TSystem> context = new(in system);
+            SystemSchedulerContext<TSystem> context = new(in system, typeof(TSystem).Name, null, afterBarriers);
             _fixedGroup.AddSystem(context);
         }
 

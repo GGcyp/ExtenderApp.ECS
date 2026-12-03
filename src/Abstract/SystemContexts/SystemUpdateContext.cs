@@ -210,213 +210,298 @@ namespace ExtenderApp.ECS.Abstract
         /// <summary>
         /// 注册并行系统：查询由「仅含 T1」的默认构建器生成，系统状态为 <c>default</c>。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1>()
+        public void AddParallelSystem<TSystem, T1>(Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
-            => _parallelJobManager.AddWorkItem<TSystem, T1>(new EntityQueryBuilder<T1>(_entityQueryManager).BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1>(new EntityQueryBuilder<T1>(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 注册并行系统：查询由「仅含 T1」的默认构建器生成，并传入 <paramref name="system" /> 作为系统状态。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1>(in TSystem system)
+        public void AddParallelSystem<TSystem, T1>(in TSystem system, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
-            => _parallelJobManager.AddWorkItem<TSystem, T1>(new EntityQueryBuilder<T1>(_entityQueryManager).BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1>(new EntityQueryBuilder<T1>(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1、T2，系统状态为 <c>default</c>。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2>()
+        public void AddParallelSystem<TSystem, T1, T2>(Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(new EntityQueryBuilder<T1, T2>(_entityQueryManager).BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(new EntityQueryBuilder<T1, T2>(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1、T2，并传入 <paramref name="system" />。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2>(in TSystem system)
+        public void AddParallelSystem<TSystem, T1, T2>(in TSystem system, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(new EntityQueryBuilder<T1, T2>(_entityQueryManager).BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(new EntityQueryBuilder<T1, T2>(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1～T3，系统状态为 <c>default</c>。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3>()
+        public void AddParallelSystem<TSystem, T1, T2, T3>(Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(new EntityQueryBuilder<T1, T2, T3>(_entityQueryManager).BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(new EntityQueryBuilder<T1, T2, T3>(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1～T3，并传入 <paramref name="system" />。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3>(in TSystem system)
+        public void AddParallelSystem<TSystem, T1, T2, T3>(in TSystem system, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(new EntityQueryBuilder<T1, T2, T3>(_entityQueryManager).BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(new EntityQueryBuilder<T1, T2, T3>(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1～T4，系统状态为 <c>default</c>。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4>()
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(new EntityQueryBuilder<T1, T2, T3, T4>(_entityQueryManager).BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(new EntityQueryBuilder<T1, T2, T3, T4>(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1～T4，并传入 <paramref name="system" />。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(in TSystem system)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(in TSystem system, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(new EntityQueryBuilder<T1, T2, T3, T4>(_entityQueryManager).BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(new EntityQueryBuilder<T1, T2, T3, T4>(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 T1～T5，系统状态为 <c>default</c>。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>()
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(new EntityQueryBuilder<T1, T2, T3, T4, T5>(_entityQueryManager).BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(new EntityQueryBuilder<T1, T2, T3, T4, T5>(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 注册并行系统：查询覆盖 <typeparamref name="T1" /> 至 <typeparamref name="T5" />，并传入 <paramref name="system" />。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(in TSystem system)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(in TSystem system, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(new EntityQueryBuilder<T1, T2, T3, T4, T5>(_entityQueryManager).BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(new EntityQueryBuilder<T1, T2, T3, T4, T5>(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件（WithAll / WithAny / WithNone / WithRelation）注册并行系统。须在驱动 World 更新的同一线程上调用（与 <see
         /// cref="ParallelJobManager" /> 单写者语义一致）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1>(EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1>(EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
-            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore<T1>(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore<T1>(), this, default, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册并行系统（带系统状态）。须在驱动 World 更新的同一线程上调用。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1>(in TSystem system, EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
-            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore<T1>(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore<T1>(), this, system, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册双组件并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2>(EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2>(EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore<T1, T2>(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore<T1, T2>(), this, default, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册双组件并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2>(in TSystem system, EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore<T1, T2>(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore<T1, T2>(), this, system, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册三组件并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3>(EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3>(EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore<T1, T2, T3>(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore<T1, T2, T3>(), this, default, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册三组件并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3>(in TSystem system, EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore<T1, T2, T3>(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore<T1, T2, T3>(), this, system, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册四组件并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4>(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4>(), this, default, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册四组件并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(in TSystem system, EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4>(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4>(), this, system, barrier);
 
         /// <summary>
         /// 使用与 <see cref="With{T}" /> 链相同的流式条件注册五组件并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4, T5>(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4, T5>(), this, default, barrier);
 
         /// <summary>
         /// 使用与 <see cref="With{T}" /> 链相同的流式条件注册五组件并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(in TSystem system, EntityQueryBuilder queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4, T5>(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore<T1, T2, T3, T4, T5>(), this, system, barrier);
 
         /// <summary>
         /// 使用已配置的 <see cref="EntityQueryBuilder{T}" />（含 WithAll / WithAny / WithNone / WithRelation）注册并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1>(EntityQueryBuilder<T1> queryBuilder)
+        public void AddParallelSystem<TSystem, T1>(EntityQueryBuilder<T1> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
-            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 使用已配置的 <see cref="EntityQueryBuilder{T}" /> 注册并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1>(in TSystem system, EntityQueryBuilder<T1> queryBuilder)
+        public void AddParallelSystem<TSystem, T1>(in TSystem system, EntityQueryBuilder<T1> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1>
-            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 使用已配置的双组件查询构建器注册并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2>(EntityQueryBuilder<T1, T2> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2>(EntityQueryBuilder<T1, T2> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 使用已配置的双组件查询构建器注册并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2>(in TSystem system, EntityQueryBuilder<T1, T2> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2>(in TSystem system, EntityQueryBuilder<T1, T2> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 使用已配置的三组件查询构建器注册并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3>(EntityQueryBuilder<T1, T2, T3> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3>(EntityQueryBuilder<T1, T2, T3> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 使用已配置的三组件查询构建器注册并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3>(in TSystem system, EntityQueryBuilder<T1, T2, T3> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3>(in TSystem system, EntityQueryBuilder<T1, T2, T3> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 使用已配置的四组件查询构建器注册并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(EntityQueryBuilder<T1, T2, T3, T4> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(EntityQueryBuilder<T1, T2, T3, T4> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 使用已配置的四组件查询构建器注册并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(in TSystem system, EntityQueryBuilder<T1, T2, T3, T4> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4>(in TSystem system, EntityQueryBuilder<T1, T2, T3, T4> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 使用已配置的五组件查询构建器注册并行系统。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(EntityQueryBuilder<T1, T2, T3, T4, T5> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(EntityQueryBuilder<T1, T2, T3, T4, T5> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore(), this, default);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 使用已配置的五组件查询构建器注册并行系统（带系统状态）。
         /// </summary>
-        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(in TSystem system, EntityQueryBuilder<T1, T2, T3, T4, T5> queryBuilder)
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(in TSystem system, EntityQueryBuilder<T1, T2, T3, T4, T5> queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
-            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore(), this, system);
+            => _parallelJobManager.AddWorkItem<TSystem, T1, T2, T3, T4, T5>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
+
+        #region ParallelBarrier
+
+        /// <summary>
+        /// 注册并行系统到屏障 <typeparamref name="TBarrier"/>：查询由「仅含 T1」的默认构建器生成，系统状态为 <c>default</c>。
+        /// 声明依赖该屏障的主线程系统在其运行前会等待本组作业全部完成。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, TBarrier>()
+            where TSystem : struct, IParallelSystem<T1>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1>(typeof(TBarrier));
+
+        /// <summary>
+        /// 注册并行系统到屏障 <typeparamref name="TBarrier"/>：查询由「仅含 T1」的默认构建器生成，并传入 <paramref name="system"/> 作为系统状态。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, TBarrier>(in TSystem system)
+            where TSystem : struct, IParallelSystem<T1>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1>(system, typeof(TBarrier));
+
+        /// <summary>
+        /// 注册双组件并行系统到屏障 <typeparamref name="TBarrier"/>，系统状态为 <c>default</c>。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, TBarrier>()
+            where TSystem : struct, IParallelSystem<T1, T2>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2>(typeof(TBarrier));
+
+        /// <summary>
+        /// 注册双组件并行系统到屏障 <typeparamref name="TBarrier"/>（带系统状态）。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, TBarrier>(in TSystem system)
+            where TSystem : struct, IParallelSystem<T1, T2>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2>(system, typeof(TBarrier));
+
+        /// <summary>
+        /// 注册三组件并行系统到屏障 <typeparamref name="TBarrier"/>，系统状态为 <c>default</c>。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, T3, TBarrier>()
+            where TSystem : struct, IParallelSystem<T1, T2, T3>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2, T3>(typeof(TBarrier));
+
+        /// <summary>
+        /// 注册三组件并行系统到屏障 <typeparamref name="TBarrier"/>（带系统状态）。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, T3, TBarrier>(in TSystem system)
+            where TSystem : struct, IParallelSystem<T1, T2, T3>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2, T3>(system, typeof(TBarrier));
+
+        /// <summary>
+        /// 注册四组件并行系统到屏障 <typeparamref name="TBarrier"/>，系统状态为 <c>default</c>。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, TBarrier>()
+            where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2, T3, T4>(typeof(TBarrier));
+
+        /// <summary>
+        /// 注册四组件并行系统到屏障 <typeparamref name="TBarrier"/>（带系统状态）。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, TBarrier>(in TSystem system)
+            where TSystem : struct, IParallelSystem<T1, T2, T3, T4>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2, T3, T4>(system, typeof(TBarrier));
+
+        /// <summary>
+        /// 注册五组件并行系统到屏障 <typeparamref name="TBarrier"/>，系统状态为 <c>default</c>。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5, TBarrier>()
+            where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(typeof(TBarrier));
+
+        /// <summary>
+        /// 注册五组件并行系统到屏障 <typeparamref name="TBarrier"/>（带系统状态）。
+        /// </summary>
+        public void AddParallelSystem<TSystem, T1, T2, T3, T4, T5, TBarrier>(in TSystem system)
+            where TSystem : struct, IParallelSystem<T1, T2, T3, T4, T5>
+            where TBarrier : struct
+            => AddParallelSystem<TSystem, T1, T2, T3, T4, T5>(system, typeof(TBarrier));
+
+        #endregion ParallelBarrier
 
         #endregion ParallelJob
 
