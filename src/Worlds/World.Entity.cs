@@ -273,12 +273,8 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
-        /// 级联删除核心：先收集子实体（关系目标指向当前实体的存活实体）并删除自身，再逐个递归级联删除子实体。
-        /// 「先删自身」的顺序使互指环天然终止：环中实体被删后，另一侧收集时它已不在任何表中，不会再次被枚举。
-        /// 无需 IsAlive 检查：删除已销毁实体是安全 no-op（EntityManager 内部按版本校验拦截）。
-        /// 注意：对已销毁实体调用级联删除会清理仍悬挂指向它的实体（行内目标值未清除，仍会被收集）。
-        /// IsEmpty 短路保留：关系目标列未写入时的默认值即 Entity.Empty，防止误把「未设置目标」的行收集进来。
-        /// 收集使用局部列表：遍历期间删除行会破坏段迭代，必须先收集再删（级联删除为低频操作，此分配可接受）。
+        /// 级联删除核心：先收集子实体（关系目标指向当前实体的存活实体）并删除自身，再逐个递归级联删除子实体。 「先删自身」的顺序使互指环天然终止：环中实体被删后，另一侧收集时它已不在任何表中，不会再次被枚举。 无需 IsAlive 检查：删除已销毁实体是安全
+        /// no-op（EntityManager 内部按版本校验拦截）。 注意：对已销毁实体调用级联删除会清理仍悬挂指向它的实体（行内目标值未清除，仍会被收集）。 IsEmpty 短路保留：关系目标列未写入时的默认值即 Entity.Empty，防止误把「未设置目标」的行收集进来。 收集使用局部列表：遍历期间删除行会破坏段迭代，必须先收集再删（级联删除为低频操作，此分配可接受）。
         /// </summary>
         private void DestroyEntityCascade(Entity entity)
         {
@@ -297,6 +293,19 @@ namespace ExtenderApp.ECS
 
         #endregion Destroy
 
+        #region Count
+
+        /// <summary>
+        /// 获取当前世界内存活的实体总数。
+        /// </summary>
+        /// <returns>当前存活实体总数。</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int GetEntityCount() => EManager.GetAliveEntityCount();
+
+        #endregion Count
+
+        #region ComponentLookup
+
         /// <summary>
         /// 获取指定实体的组件访问器，用于直接访问和修改实体的组件数据。 该方法会执行安全检查，确保实体有效且未销毁。
         /// </summary>
@@ -314,5 +323,7 @@ namespace ExtenderApp.ECS
 
             throw new Exception("未找到实体的组件句柄，可能实体无效或已销毁。");
         }
+
+        #endregion ComponentLookup
     }
 }

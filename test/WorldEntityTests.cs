@@ -97,4 +97,32 @@ public sealed class WorldEntityTests
         using var world = new World();
         Assert.Throws<ArgumentNullException>(() => world.CreateEntity(ComponentMask.Empty));
     }
+
+    [Fact]
+    public void GetEntityCount_TracksCreateAndDestroy()
+    {
+        using var world = new World();
+        Assert.Equal(0, world.GetEntityCount());
+
+        var a = world.CreateEntity();
+        var b = world.CreateEntity(new TestPosition());
+        Assert.Equal(2, world.GetEntityCount());
+
+        world.DestroyEntity(a);
+        Assert.Equal(1, world.GetEntityCount());
+
+        world.DestroyEntity(b);
+        Assert.Equal(0, world.GetEntityCount());
+    }
+
+    [Fact]
+    public void GetEntityCount_InvalidDestroy_DoesNotChange()
+    {
+        using var world = new World();
+        world.CreateEntity(new TestPosition());
+        Assert.Equal(1, world.GetEntityCount());
+
+        world.DestroyEntity(Entity.Empty);
+        Assert.Equal(1, world.GetEntityCount());
+    }
 }

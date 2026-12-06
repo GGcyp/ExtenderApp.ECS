@@ -43,6 +43,11 @@ namespace ExtenderApp.ECS.Entities
         private EntitySegment? _cachedSegment;
 
         /// <summary>
+        /// 当前存活实体总数。
+        /// </summary>
+        private int _aliveEntityCount;
+
+        /// <summary>
         /// 初始化新的 EntityManager 实例并添加首段。
         /// </summary>
         public EntityManager()
@@ -112,18 +117,20 @@ namespace ExtenderApp.ECS.Entities
                     info.Archetype = archetype;
                     info.ArchetypeIndex = archetypeIndex;
                 }
+
+                _aliveEntityCount++;
             }
         }
 
         /// <summary>
-        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}"/>（不关联 Archetype）。
+        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}" />（不关联 Archetype）。
         /// </summary>
         /// <param name="span">用于接收实体结果的目标 Span。</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void CreateEntity(Span<Entity> span) => CreateEntity(span, default(Archetype));
 
         /// <summary>
-        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}"/> 并将其关联到指定 Archetype（可为空）。
+        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}" /> 并将其关联到指定 Archetype（可为空）。
         /// </summary>
         /// <param name="span">用于接收实体结果的目标 Span。</param>
         /// <param name="archetype">目标 Archetype（可为空）。</param>
@@ -206,13 +213,14 @@ namespace ExtenderApp.ECS.Entities
                         info.ArchetypeIndex = archetypeIndex;
                     }
 
+                    _aliveEntityCount++;
                     target[i] = info;
                 }
             }
         }
 
         /// <summary>
-        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}"/>，并关联用户数据。
+        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}" />，并关联用户数据。
         /// </summary>
         /// <param name="span">要被写入的实体跨度。</param>
         /// <param name="usedatas">与实体关联的用户数据跨度。</param>
@@ -220,7 +228,7 @@ namespace ExtenderApp.ECS.Entities
         public void CreateEntity(Span<Entity> span, Span<object?> usedatas) => CreateEntity(span, usedatas, null);
 
         /// <summary>
-        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}"/>，并关联用户数据与可选 Archetype。
+        /// 将新创建的实体批量写入到指定 <see cref="Span{Entity}" />，并关联用户数据与可选 Archetype。
         /// </summary>
         /// <param name="span">要被写入的实体跨度。</param>
         /// <param name="usedatas">与实体关联的用户数据跨度。</param>
@@ -306,6 +314,7 @@ namespace ExtenderApp.ECS.Entities
                         info.ArchetypeIndex = archetypeIndex;
                     }
 
+                    _aliveEntityCount++;
                     target[i] = info;
                 }
             }
@@ -328,11 +337,14 @@ namespace ExtenderApp.ECS.Entities
             if (!TryFindSegmentForEntity(entity, out var segment, out var localIndex))
                 return;
 
-            segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var archetypeIndex);
-
-            if (!changedEntity.IsEmpty)
+            if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var archetypeIndex))
             {
-                TryChangedArchetypeIndex(changedEntity, archetypeIndex);
+                _aliveEntityCount--;
+
+                if (!changedEntity.IsEmpty)
+                {
+                    TryChangedArchetypeIndex(changedEntity, archetypeIndex);
+                }
             }
 
             RemoveEmptySegment();
@@ -368,19 +380,21 @@ namespace ExtenderApp.ECS.Entities
                 if (!TryFindSegmentForEntity(entity, out var segment, out var localIndex))
                     continue;
 
-                segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var archetypeIndex);
-
-                if (!changedEntity.IsEmpty)
+                if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var archetypeIndex))
                 {
-                    TryChangedArchetypeIndex(changedEntity, archetypeIndex);
+                    _aliveEntityCount--;
+
+                    if (!changedEntity.IsEmpty)
+                    {
+                        TryChangedArchetypeIndex(changedEntity, archetypeIndex);
+                    }
                 }
             }
             RemoveEmptySegment();
         }
 
         /// <summary>
-        /// 删除当前所有实体均已销毁的段（非首段），并将其缓存以供未来重用。
-        /// 仅当段完全空闲时才会被移除并缓存，部分空闲的段会保留以供后续分配使用。
+        /// 删除当前所有实体均已销毁的段（非首段），并将其缓存以供未来重用。 仅当段完全空闲时才会被移除并缓存，部分空闲的段会保留以供后续分配使用。
         /// </summary>
         private void RemoveEmptySegment()
         {
@@ -396,6 +410,16 @@ namespace ExtenderApp.ECS.Entities
         }
 
         #endregion Destroy
+
+        #region Count
+
+        /// <summary>
+        /// 获取当前存活的实体总数。
+        /// </summary>
+        /// <returns>当前存活实体总数。</returns>
+        public int GetAliveEntityCount() => _aliveEntityCount;
+
+        #endregion Count
 
         #region Changed
 
@@ -738,21 +762,23 @@ namespace ExtenderApp.ECS.Entities
             /// <param name="version">待校验的实体版本。</param>
             /// <param name="changedEntity">如果回收成功且实体关联了 Archetype，则输出被修改的实体句柄；否则返回空实体。</param>
             /// <param name="archetypeIndex">如果回收成功且实体关联了 Archetype，则输出被修改的实体在 Archetype 中的索引；否则返回 -1。</param>
+            /// <returns>实际回收成功返回 true；实体已销毁或版本不匹配返回 false。</returns>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            public void ReturnEntity(int localIndex, uint version, out Entity changedEntity, out int archetypeIndex)
+            public bool ReturnEntity(int localIndex, uint version, out Entity changedEntity, out int archetypeIndex)
             {
                 ref var info = ref _entityInfos[localIndex];
                 changedEntity = Entity.Empty;
                 archetypeIndex = -1;
                 // 实体已被销毁或版本不匹配，忽略回收请求
                 if (info.Id == 0 || info.Version != version)
-                    return;
+                    return false;
 
                 info.Archetype?.TryRemoveEntity(info.ArchetypeIndex, out changedEntity);
                 archetypeIndex = info.ArchetypeIndex;
                 info.Archetype = default!;
                 info.Version++;
                 _freeStack.Push(localIndex);
+                return true;
             }
 
             /// <summary>

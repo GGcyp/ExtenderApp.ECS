@@ -139,6 +139,16 @@ world.DestroySystems();
 
 ---
 
+## 实体数量统计
+
+```csharp
+int count = world.GetEntityCount();   // 当前存活实体总数
+```
+
+`GetEntityCount()` 返回当前世界内存活的实体总数，创建（含批量）与销毁时实时更新，可在任意时刻调用（主线程 API）。
+
+---
+
 ## 并行系统（简介）
 
 实现 `IParallelSystem<T1,...>`，在 `OnUpdate(JobEntityQuery<...> queryResult, ref SystemUpdateContext updateContext)` 中遍历 `queryResult`。在主线程系统的 `OnUpdate` 里通过 `updateContext.AddParallelSystem<TSystem, T1, ...>()` 注册作业。
