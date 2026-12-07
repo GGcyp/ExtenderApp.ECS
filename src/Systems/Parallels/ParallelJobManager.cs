@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -27,12 +28,27 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         private readonly Dictionary<Type, ParallelBarrierState>? _barrierStates;
 
+        /// <summary>
+        /// 后台 worker 数量（构造时确定，运行期不变）。
+        /// </summary>
+        private readonly int _workerCount;
+
+        /// <summary>
+        /// 首个作业执行异常。由任意执行线程（worker 或主线程窃取路径）记录， 主线程在等待排空完成后取出并重抛；未启用并行时始终为 null。
+        /// </summary>
+        private Exception? _firstJobException;
+
         private int _outstandingJobs;
 
         /// <summary>
         /// 为 true 时 <see cref="AddWorkItem" /> 会将作业交给后台 worker；为 false 时调用会抛出异常。
         /// </summary>
         public bool WorkersEnabled => _workersEnabled;
+
+        /// <summary>
+        /// 后台 worker 数量；未启用并行时为 0。
+        /// </summary>
+        public int WorkerCount => _workerCount;
 
         /// <summary>
         /// 当前未完成的作业数。
@@ -57,6 +73,7 @@ namespace ExtenderApp.ECS.Systems
             });
 
             int workerCount = Math.Max(1, Settings.MaxParallelProcessorCount);
+            _workerCount = workerCount;
             for (int i = 0; i < workerCount; i++)
                 CreateNewWorker();
         }
@@ -91,6 +108,11 @@ namespace ExtenderApp.ECS.Systems
             catch (OperationCanceledException)
             {
             }
+            catch (Exception ex)
+            {
+                // 作业异常已在 ExecuteAndCompleteWorkItem 中记录，此处仅兜底 Channel 基础设施异常。
+                Interlocked.CompareExchange(ref _firstJobException, ex, null);
+            }
         }
 
         private void ExecuteAndCompleteWorkItem(ParallelJobWorkItem task)
@@ -99,15 +121,30 @@ namespace ExtenderApp.ECS.Systems
             {
                 task.Execute();
             }
+            catch (Exception ex)
+            {
+                // 记录首个异常而不向 worker 传播：worker 需保活继续消费，异常由主线程等待排空后重抛。
+                Interlocked.CompareExchange(ref _firstJobException, ex, null);
+            }
             finally
             {
                 var barrierState = task.BarrierState;
-                task.Retrun();
+                task.Return();
                 if (barrierState is not null && Interlocked.Decrement(ref barrierState.Outstanding) == 0)
                     barrierState.Drained.Set();
                 if (Interlocked.Decrement(ref _outstandingJobs) == 0)
                     _allJobsDrained!.Set();
             }
+        }
+
+        /// <summary>
+        /// 若存在记录的作业异常则取出并以其原始调用栈重抛（不重新包装），供主线程在等待排空后调用。
+        /// </summary>
+        private void ThrowRecordedJobExceptionIfAny()
+        {
+            var ex = Interlocked.Exchange(ref _firstJobException, null);
+            if (ex is not null)
+                ExceptionDispatchInfo.Capture(ex).Throw();
         }
 
         public void AddWorkItem(ParallelJobWorkItem workItem)
@@ -173,7 +210,7 @@ namespace ExtenderApp.ECS.Systems
                     ExecuteAndCompleteWorkItem(task);
 
                 if (Volatile.Read(ref _outstandingJobs) == 0)
-                    return;
+                    break;
 
                 int elapsed = (int)sw.ElapsedMilliseconds;
                 if (elapsed >= timeoutMs)
@@ -185,11 +222,12 @@ namespace ExtenderApp.ECS.Systems
                 int waitMs = Math.Min(250, timeoutMs - elapsed);
                 _allJobsDrained!.Wait(waitMs);
             }
+
+            ThrowRecordedJobExceptionIfAny();
         }
 
         /// <summary>
-        /// 阻塞直至指定屏障上的作业全部执行完毕。等待期间主线程会 TryRead 并执行作业以协助排空（可能顺手执行其他屏障的作业，无害且加速整体）；
-        /// 无就绪作业时在该屏障的完成事件上短时阻塞。该屏障从未提交过作业时立即返回。
+        /// 阻塞直至指定屏障上的作业全部执行完毕。等待期间主线程会 TryRead 并执行作业以协助排空（可能顺手执行其他屏障的作业，无害且加速整体）； 无就绪作业时在该屏障的完成事件上短时阻塞。该屏障从未提交过作业时立即返回。
         /// </summary>
         /// <param name="barrier">屏障标记类型（如 <c>typeof(TBarrier)</c>）。</param>
         internal void WaitUntilBarrierCompleted(Type barrier)
@@ -210,7 +248,7 @@ namespace ExtenderApp.ECS.Systems
                     ExecuteAndCompleteWorkItem(task);
 
                 if (Volatile.Read(ref state.Outstanding) == 0)
-                    return;
+                    break;
 
                 int elapsed = (int)((Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency);
                 if (elapsed >= timeoutMs)
@@ -222,6 +260,8 @@ namespace ExtenderApp.ECS.Systems
                 int waitMs = Math.Min(250, timeoutMs - elapsed);
                 state.Drained.Wait(waitMs);
             }
+
+            ThrowRecordedJobExceptionIfAny();
         }
 
         protected override void DisposeManagedResources()

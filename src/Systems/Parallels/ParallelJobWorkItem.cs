@@ -6,11 +6,6 @@ namespace ExtenderApp.ECS.Systems
     internal abstract class ParallelJobWorkItem
     {
         /// <summary>
-        /// 获取当前 ParallelJobWorkItem 是否处于激活状态。
-        /// </summary>
-        public bool IsActive { get; protected set; }
-
-        /// <summary>
         /// 所属作业屏障状态；为 null 时表示作业不参与任何屏障，仅在调度组末尾统一等待。
         /// </summary>
         internal ParallelBarrierState? BarrierState;
@@ -21,8 +16,8 @@ namespace ExtenderApp.ECS.Systems
         public abstract void Execute();
 
         /// <summary>
-        /// 回收当前 ParallelJobCache 实例所占用的资源。
+        /// 回收当前 ParallelJobWorkItem 实例所占用的资源（归还对象池）。
         /// </summary>
-        public abstract void Retrun();
+        public abstract void Return();
     }
 }

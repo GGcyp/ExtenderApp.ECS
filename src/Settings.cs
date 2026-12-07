@@ -87,9 +87,14 @@ namespace ExtenderApp.ECS
         #region Parallel System Settings
 
         /// <summary>
-        /// 获取系统可并行执行的最大线程数，默认为处理器核心数。 该值用于限制并行系统的线程池大小，以避免过度线程切换和资源竞争。
+        /// 获取系统可并行执行的 worker 数量，默认为处理器核心数减一（给主线程留一个核）。 该值用于限制并行系统的常驻 worker 数量，以避免过度线程切换和资源竞争。
         /// </summary>
         public static readonly int MaxParallelProcessorCount = Environment.ProcessorCount - 1;
+
+        /// <summary>
+        /// 并行作业单份至少覆盖的段（Chunk）数下限，避免作业切分过碎导致调度开销超过执行开销。
+        /// </summary>
+        internal const int ParallelJobMinSegmentSpan = 4;
 
         #endregion Parallel System Settings
     }

@@ -1,3 +1,4 @@
+using System;
 using ExtenderApp.ECS.Abstract;
 using ExtenderApp.ECS.Archetypes;
 using ExtenderApp.ECS.Queries;
@@ -10,9 +11,23 @@ namespace ExtenderApp.ECS.Systems.Parallels
     internal static class ParallelSystemsExpansion
     {
         /// <summary>
-        /// 预设合并段数量
+        /// 将 <paramref name="totalSegments"/> 个段按 worker 数均分为若干份并逐份回调。
+        /// 每份段数 = max(<see cref="Settings.ParallelJobMinSegmentSpan"/>, 总段数 / (worker 数 × 2))，
+        /// 目标份数取 worker 数的两倍以兼顾负载均衡与调度开销。
         /// </summary>
-        private static int PresetMergedSegmentCount => Settings.PresetArchetypeChunkSizeLength;
+        /// <param name="totalSegments">要切分的总段数（大于 0）。</param>
+        /// <param name="workerCount">后台 worker 数量。</param>
+        /// <param name="addSlice">逐份回调：起始段索引与段数。</param>
+        private static void ForEachSegment(int totalSegments, int workerCount, Action<int, int> addSlice)
+        {
+            int targetSlices = Math.Max(1, Math.Max(1, workerCount) * 2);
+            int span = Math.Max(Settings.ParallelJobMinSegmentSpan, (totalSegments + targetSlices - 1) / targetSlices);
+            for (int start = 0; start < totalSegments; start += span)
+            {
+                int length = Math.Min(span, totalSegments - start);
+                addSlice(start, length);
+            }
+        }
 
         #region Alignment helpers
 
@@ -179,16 +194,10 @@ namespace ExtenderApp.ECS.Systems.Parallels
                     continue;
                 }
 
-                int preset = PresetMergedSegmentCount;
-                if (total <= preset)
+                ForEachSegment(total, manager.WorkerCount, (start, span) =>
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, 0, total), systemUpdateContext, system), barrier);
-                    continue;
-                }
-
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, 0, preset), systemUpdateContext, system), barrier);
-                for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, i, 1), systemUpdateContext, system), barrier);
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryEntitiesOnlySlice(entities, start, span), systemUpdateContext, system), barrier);
+                });
             }
         }
 
@@ -220,22 +229,16 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 }
 
                 var entities = archetype.Entities;
-                int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
                     manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1FallbackFull<T1>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                if (total <= preset)
+                ForEachSegment(total, manager.WorkerCount, (start, span) =>
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, 0, total), systemUpdateContext, system), barrier);
-                    continue;
-                }
-
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, 0, preset), systemUpdateContext, system), barrier);
-                for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, i, 1), systemUpdateContext, system), barrier);
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT1AlignedSlice(entities, chunkList!, start, span), systemUpdateContext, system), barrier);
+                });
             }
         }
 
@@ -268,22 +271,16 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 }
 
                 var entities = archetype.Entities;
-                int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
                     manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2FallbackFull<T1, T2>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                if (total <= preset)
+                ForEachSegment(total, manager.WorkerCount, (start, span) =>
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, 0, total), systemUpdateContext, system), barrier);
-                    continue;
-                }
-
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, 0, preset), systemUpdateContext, system), barrier);
-                for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, i, 1), systemUpdateContext, system), barrier);
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT2AlignedSlice(entities, l1!, l2!, start, span), systemUpdateContext, system), barrier);
+                });
             }
         }
 
@@ -317,22 +314,16 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 }
 
                 var entities = archetype.Entities;
-                int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
                     manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3FallbackFull<T1, T2, T3>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                if (total <= preset)
+                ForEachSegment(total, manager.WorkerCount, (start, span) =>
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, 0, total), systemUpdateContext, system), barrier);
-                    continue;
-                }
-
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, 0, preset), systemUpdateContext, system), barrier);
-                for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, i, 1), systemUpdateContext, system), barrier);
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT3AlignedSlice(entities, l1!, l2!, l3!, start, span), systemUpdateContext, system), barrier);
+                });
             }
         }
 
@@ -367,22 +358,16 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 }
 
                 var entities = archetype.Entities;
-                int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
                     manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4FallbackFull<T1, T2, T3, T4>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                if (total <= preset)
+                ForEachSegment(total, manager.WorkerCount, (start, span) =>
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, 0, total), systemUpdateContext, system), barrier);
-                    continue;
-                }
-
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, 0, preset), systemUpdateContext, system), barrier);
-                for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, i, 1), systemUpdateContext, system), barrier);
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT4AlignedSlice(entities, l1!, l2!, l3!, l4!, start, span), systemUpdateContext, system), barrier);
+                });
             }
         }
 
@@ -418,22 +403,16 @@ namespace ExtenderApp.ECS.Systems.Parallels
                 }
 
                 var entities = archetype.Entities;
-                int preset = PresetMergedSegmentCount;
                 if (total == 0)
                 {
                     manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5FallbackFull<T1, T2, T3, T4, T5>(archetype), systemUpdateContext, system), barrier);
                     continue;
                 }
 
-                if (total <= preset)
+                ForEachSegment(total, manager.WorkerCount, (start, span) =>
                 {
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, 0, total), systemUpdateContext, system), barrier);
-                    continue;
-                }
-
-                manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, 0, preset), systemUpdateContext, system), barrier);
-                for (int i = preset; i < total; i++)
-                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, i, 1), systemUpdateContext, system), barrier);
+                    manager.AddWorkItem(provider.Rent(ParallelJobQueryBuilders.CreateJobQueryT5AlignedSlice(entities, l1!, l2!, l3!, l4!, l5!, start, span), systemUpdateContext, system), barrier);
+                });
             }
         }
     }

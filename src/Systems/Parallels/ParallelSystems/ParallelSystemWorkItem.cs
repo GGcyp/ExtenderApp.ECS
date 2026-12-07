@@ -39,7 +39,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 初始化工作项并激活它以便执行。
+        /// 初始化工作项以便执行。
         /// </summary>
         /// <param name="query">要处理的实体查询结果。</param>
         internal void Init(JobEntityQuery query, SystemUpdateContext updateContext, TSystem system)
@@ -47,7 +47,6 @@ namespace ExtenderApp.ECS.Systems.Parallels
             this.query = query;
             this.updateContext = updateContext;
             this.system = system;
-            IsActive = true;
         }
 
         /// <summary>
@@ -60,11 +59,10 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 将工作项标记为未激活并返回到提供者池中复用。
+        /// 将工作项返回到提供者池中以便复用。
         /// </summary>
-        public override void Retrun()
+        public override void Return()
         {
-            IsActive = false;
             _provider.Return(this);
         }
     }
@@ -106,7 +104,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 初始化工作项并激活它以便执行。
+        /// 初始化工作项以便执行。
         /// </summary>
         /// <param name="query">要处理的泛型实体查询结果。</param>
         internal void Init(JobEntityQuery<T1> query, SystemUpdateContext updateContext, TSystem system)
@@ -114,7 +112,6 @@ namespace ExtenderApp.ECS.Systems.Parallels
             this.query = query;
             this.updateContext = updateContext;
             this.system = system;
-            IsActive = true;
         }
 
         /// <summary>
@@ -127,11 +124,10 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 将工作项标记为未激活并返回到提供者池中复用。
+        /// 将工作项返回到提供者池中以便复用。
         /// </summary>
-        public override void Retrun()
+        public override void Return()
         {
-            IsActive = false;
             _provider.Return(this);
         }
     }
@@ -159,7 +155,6 @@ namespace ExtenderApp.ECS.Systems.Parallels
             this.query = query;
             this.updateContext = updateContext;
             this.system = system;
-            IsActive = true;
         }
 
         public override void Execute()
@@ -167,9 +162,8 @@ namespace ExtenderApp.ECS.Systems.Parallels
             system.OnUpdate(query, ref updateContext);
         }
 
-        public override void Retrun()
+        public override void Return()
         {
-            IsActive = false;
             _provider.Return(this);
         }
     }
@@ -209,14 +203,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 初始化工作项并激活
+        /// 初始化工作项
         /// </summary>
         internal void Init(JobEntityQuery<T1, T2, T3> query, SystemUpdateContext updateContext, TSystem system)
         {
             this.query = query;
             this.updateContext = updateContext;
             this.system = system;
-            IsActive = true;
         }
 
         /// <summary>
@@ -230,9 +223,8 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <summary>
         /// 返回工作项到提供者
         /// </summary>
-        public override void Retrun()
+        public override void Return()
         {
-            IsActive = false;
             _provider.Return(this);
         }
     }
@@ -268,14 +260,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 初始化工作项并激活
+        /// 初始化工作项
         /// </summary>
         internal void Init(JobEntityQuery<T1, T2, T3, T4> query, SystemUpdateContext updateContext, TSystem system)
         {
             this.query = query;
             this.updateContext = updateContext;
             this.system = system;
-            IsActive = true;
         }
 
         /// <summary>
@@ -289,9 +280,8 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <summary>
         /// 返回工作项到提供者
         /// </summary>
-        public override void Retrun()
+        public override void Return()
         {
-            IsActive = false;
             _provider.Return(this);
         }
     }
@@ -327,14 +317,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 初始化工作项并激活
+        /// 初始化工作项
         /// </summary>
         internal void Init(JobEntityQuery<T1, T2, T3, T4, T5> query, SystemUpdateContext updateContext, TSystem system)
         {
             this.query = query;
             this.updateContext = updateContext;
             this.system = system;
-            IsActive = true;
         }
 
         /// <summary>
@@ -348,9 +337,8 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <summary>
         /// 返回工作项到提供者
         /// </summary>
-        public override void Retrun()
+        public override void Return()
         {
-            IsActive = false;
             _provider.Return(this);
         }
     }

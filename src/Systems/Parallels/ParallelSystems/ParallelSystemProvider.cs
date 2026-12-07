@@ -95,6 +95,11 @@ namespace ExtenderApp.ECS.Systems.Parallels
         private readonly ConcurrentQueue<ParallelSystemWorkItem<TSystem>> _workQueue;
 
         /// <summary>
+        /// 池中当前项数的近似计数（Interlocked 维护，避免 <see cref="ConcurrentQueue{T}.Count"/> 的 O(n) 开销）。
+        /// </summary>
+        private int _poolCount;
+
+        /// <summary>
         /// 构造函数，创建内部工作项队列。
         /// </summary>
         public ParallelSystemProvider()
@@ -112,6 +117,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         {
             if (_workQueue.TryDequeue(out var workItem))
             {
+                Interlocked.Decrement(ref _poolCount);
                 workItem.Init(query, updateContext, system);
                 return workItem;
             }
@@ -127,9 +133,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="parallelSystemWorkItem">要归还的工作项。</param>
         internal void Return(ParallelSystemWorkItem<TSystem> parallelSystemWorkItem)
         {
-            if (_workQueue.Count < MaxWorkItemCount)
+            if (Interlocked.Increment(ref _poolCount) <= MaxWorkItemCount)
             {
                 _workQueue.Enqueue(parallelSystemWorkItem);
+            }
+            else
+            {
+                Interlocked.Decrement(ref _poolCount);
             }
         }
     }
@@ -143,6 +153,11 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// 可复用的工作项队列。
         /// </summary>
         private readonly ConcurrentQueue<ParallelSystemWorkItem<TSystem, T1>> _workQueue;
+
+        /// <summary>
+        /// 池中当前项数的近似计数（Interlocked 维护，避免 <see cref="ConcurrentQueue{T}.Count"/> 的 O(n) 开销）。
+        /// </summary>
+        private int _poolCount;
 
         /// <summary>
         /// 构造函数，创建内部工作项队列。
@@ -162,6 +177,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         {
             if (_workQueue.TryDequeue(out var workItem))
             {
+                Interlocked.Decrement(ref _poolCount);
                 workItem.Init(query, updateContext, system);
                 return workItem;
             }
@@ -177,9 +193,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// <param name="parallelSystemWorkItem">要归还的工作项。</param>
         internal void Return(ParallelSystemWorkItem<TSystem, T1> parallelSystemWorkItem)
         {
-            if (_workQueue.Count < MaxWorkItemCount)
+            if (Interlocked.Increment(ref _poolCount) <= MaxWorkItemCount)
             {
                 _workQueue.Enqueue(parallelSystemWorkItem);
+            }
+            else
+            {
+                Interlocked.Decrement(ref _poolCount);
             }
         }
     }
@@ -191,6 +211,11 @@ namespace ExtenderApp.ECS.Systems.Parallels
     {
         private readonly ConcurrentQueue<ParallelSystemWorkItem<TSystem, T1, T2>> _workQueue;
 
+        /// <summary>
+        /// 池中当前项数的近似计数（Interlocked 维护，避免 <see cref="ConcurrentQueue{T}.Count"/> 的 O(n) 开销）。
+        /// </summary>
+        private int _poolCount;
+
         public ParallelSystemProvider()
         {
             _workQueue = new();
@@ -200,6 +225,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         {
             if (_workQueue.TryDequeue(out var workItem))
             {
+                Interlocked.Decrement(ref _poolCount);
                 workItem.Init(query, updateContext, system);
                 return workItem;
             }
@@ -211,8 +237,10 @@ namespace ExtenderApp.ECS.Systems.Parallels
 
         internal void Return(ParallelSystemWorkItem<TSystem, T1, T2> parallelSystemWorkItem)
         {
-            if (_workQueue.Count < MaxWorkItemCount)
+            if (Interlocked.Increment(ref _poolCount) <= MaxWorkItemCount)
                 _workQueue.Enqueue(parallelSystemWorkItem);
+            else
+                Interlocked.Decrement(ref _poolCount);
         }
     }
 
@@ -225,6 +253,11 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// 可复用的工作项队列
         /// </summary>
         private readonly ConcurrentQueue<ParallelSystemWorkItem<TSystem, T1, T2, T3>> _workQueue;
+
+        /// <summary>
+        /// 池中当前项数的近似计数（Interlocked 维护，避免 <see cref="ConcurrentQueue{T}.Count"/> 的 O(n) 开销）。
+        /// </summary>
+        private int _poolCount;
 
         /// <summary>
         /// 构造函数
@@ -244,6 +277,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         {
             if (_workQueue.TryDequeue(out var workItem))
             {
+                Interlocked.Decrement(ref _poolCount);
                 workItem.Init(query, updateContext, system);
                 return workItem;
             }
@@ -258,9 +292,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// </summary>
         internal void Return(ParallelSystemWorkItem<TSystem, T1, T2, T3> parallelSystemWorkItem)
         {
-            if (_workQueue.Count < MaxWorkItemCount)
+            if (Interlocked.Increment(ref _poolCount) <= MaxWorkItemCount)
             {
                 _workQueue.Enqueue(parallelSystemWorkItem);
+            }
+            else
+            {
+                Interlocked.Decrement(ref _poolCount);
             }
         }
     }
@@ -274,6 +312,11 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// 可复用的工作项队列
         /// </summary>
         private readonly ConcurrentQueue<ParallelSystemWorkItem<TSystem, T1, T2, T3, T4>> _workQueue;
+
+        /// <summary>
+        /// 池中当前项数的近似计数（Interlocked 维护，避免 <see cref="ConcurrentQueue{T}.Count"/> 的 O(n) 开销）。
+        /// </summary>
+        private int _poolCount;
 
         /// <summary>
         /// 构造函数
@@ -293,6 +336,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         {
             if (_workQueue.TryDequeue(out var workItem))
             {
+                Interlocked.Decrement(ref _poolCount);
                 workItem.Init(query, updateContext, system);
                 return workItem;
             }
@@ -307,9 +351,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// </summary>
         internal void Return(ParallelSystemWorkItem<TSystem, T1, T2, T3, T4> parallelSystemWorkItem)
         {
-            if (_workQueue.Count < MaxWorkItemCount)
+            if (Interlocked.Increment(ref _poolCount) <= MaxWorkItemCount)
             {
                 _workQueue.Enqueue(parallelSystemWorkItem);
+            }
+            else
+            {
+                Interlocked.Decrement(ref _poolCount);
             }
         }
     }
@@ -323,6 +371,11 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// 可复用的工作项队列
         /// </summary>
         private readonly ConcurrentQueue<ParallelSystemWorkItem<TSystem, T1, T2, T3, T4, T5>> _workQueue;
+
+        /// <summary>
+        /// 池中当前项数的近似计数（Interlocked 维护，避免 <see cref="ConcurrentQueue{T}.Count"/> 的 O(n) 开销）。
+        /// </summary>
+        private int _poolCount;
 
         /// <summary>
         /// 构造函数
@@ -342,6 +395,7 @@ namespace ExtenderApp.ECS.Systems.Parallels
         {
             if (_workQueue.TryDequeue(out var workItem))
             {
+                Interlocked.Decrement(ref _poolCount);
                 workItem.Init(query, updateContext, system);
                 return workItem;
             }
@@ -356,9 +410,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// </summary>
         internal void Return(ParallelSystemWorkItem<TSystem, T1, T2, T3, T4, T5> parallelSystemWorkItem)
         {
-            if (_workQueue.Count < MaxWorkItemCount)
+            if (Interlocked.Increment(ref _poolCount) <= MaxWorkItemCount)
             {
                 _workQueue.Enqueue(parallelSystemWorkItem);
+            }
+            else
+            {
+                Interlocked.Decrement(ref _poolCount);
             }
         }
     }
