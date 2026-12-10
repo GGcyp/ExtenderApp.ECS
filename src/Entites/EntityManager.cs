@@ -48,10 +48,18 @@ namespace ExtenderApp.ECS.Entities
         private int _aliveEntityCount;
 
         /// <summary>
+        /// 实体销毁监听管理器：销毁实体时负责捕获组件快照与派发监听回调。
+        /// </summary>
+        private readonly EntityDestroyListenerManager _destroyListenerManager;
+
+        /// <summary>
         /// 初始化新的 EntityManager 实例并添加首段。
         /// </summary>
-        public EntityManager()
+        /// <param name="destroyListenerManager">实体销毁监听管理器（由所属 World 创建并注入）。</param>
+        public EntityManager(EntityDestroyListenerManager destroyListenerManager)
         {
+            _destroyListenerManager = destroyListenerManager;
+
             // 初始化首段
             var first = new EntitySegment(1, DefaultSegmentSize);
             _segments = new(DefaultSegmentListSize);
@@ -331,22 +339,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void DestroyEntity(Entity entity)
         {
-            if (entity.IsEmpty)
-                return;
-
-            if (!TryFindSegmentForEntity(entity, out var segment, out var localIndex))
-                return;
-
-            if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var archetypeIndex))
-            {
-                _aliveEntityCount--;
-
-                if (!changedEntity.IsEmpty)
-                {
-                    TryChangedArchetypeIndex(changedEntity, archetypeIndex);
-                }
-            }
-
+            DestroyOne(entity);
             RemoveEmptySegment();
         }
 
@@ -374,23 +367,46 @@ namespace ExtenderApp.ECS.Entities
         private void DestroyEntityPrivate(ReadOnlySpan<Entity> entities)
         {
             foreach (var entity in entities)
-            {
-                if (entity.IsEmpty)
-                    continue;
-                if (!TryFindSegmentForEntity(entity, out var segment, out var localIndex))
-                    continue;
-
-                if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var archetypeIndex))
-                {
-                    _aliveEntityCount--;
-
-                    if (!changedEntity.IsEmpty)
-                    {
-                        TryChangedArchetypeIndex(changedEntity, archetypeIndex);
-                    }
-                }
-            }
+                DestroyOne(entity);
             RemoveEmptySegment();
+        }
+
+        /// <summary>
+        /// 销毁单个实体并触发销毁监听（单删与批删共用，覆盖直接销毁、级联、按查询销毁与命令回放等全部路径）。
+        /// 流程：存活校验 → 捕获已监听组件的销毁前快照 → 移除 Archetype 行（版本 +1） → 派发监听回调。
+        /// 「先移除再派发」使回调内再次销毁同一实体被版本校验拦截，不会重复回调；回调内销毁其它实体则按嵌套 LIFO 各自派发，快照互不串扰。
+        /// </summary>
+        /// <param name="entity">要销毁的实体句柄。</param>
+        private void DestroyOne(Entity entity)
+        {
+            if (entity.IsEmpty)
+                return;
+
+            if (!TryFindSegmentForEntity(entity, out var segment, out var localIndex))
+                return;
+
+            ref var info = ref segment.GetEntityInfo(localIndex);
+            // 存活校验先于监听：无效句柄或版本不匹配不会触发回调（与 ReturnEntity 内部校验一致）
+            if (info.Id == 0 || info.Version != entity.Version)
+                return;
+
+            var archetype = info.Archetype;
+            int archetypeIndex = info.ArchetypeIndex;
+
+            bool captured = false;
+            if (archetype != null)
+                captured = _destroyListenerManager.CaptureDestroyed(archetype, archetypeIndex);
+
+            if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var removedArchetypeIndex))
+            {
+                _aliveEntityCount--;
+
+                if (!changedEntity.IsEmpty)
+                    TryChangedArchetypeIndex(changedEntity, removedArchetypeIndex);
+
+                if (captured)
+                    _destroyListenerManager.DispatchCaptured();
+            }
         }
 
         /// <summary>

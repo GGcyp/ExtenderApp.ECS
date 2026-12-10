@@ -149,6 +149,40 @@ int count = world.GetEntityCount();   // 当前存活实体总数
 
 ---
 
+## 实体销毁监听（Destroy Listener）
+
+实体销毁时，按组件类型通知监听器：若被销毁实体包含已登记的组件类型，监听器会收到**该组件销毁前的快照值**（回调只携带组件自身，不携带实体句柄与其它组件）。
+
+```csharp
+using ExtenderApp.ECS;
+using ExtenderApp.ECS.Entities;
+
+// 监听器：实现按组件类型参数化的接口，无任何泛型约束（class 组件同样支持）
+public sealed class PositionDestroyListener : IEntityDestroyListener<Position>
+{
+    public void OnEntityDestroyed(Position component)
+    {
+        Console.WriteLine($"销毁时坐标快照: {component.X}, {component.Y}");
+    }
+}
+
+var listener = new PositionDestroyListener();
+world.RegisterDestroyListener<Position, PositionDestroyListener>(listener);   // 登记
+world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); // 注销
+```
+
+- **调用写法**：两个类型参数均须显式写出（组件类型在前、监听器类型在后）；C# 类型推断不参与约束反推，不能只写一个或省略。
+- **匹配语义**：单组件匹配——实体包含哪个已登记组件类型就触发哪个；同一实体匹配多个类型时各类型独立触发，每次回调只带那一个组件。
+- **覆盖路径**：直接销毁、批量销毁、级联删除、按查询销毁、命令缓冲回放销毁，全部触发监听。
+- **语义约定**：
+  - 主线程同步回调，回调返回前实体行已移除（版本已递增）；快照在移除前读取。
+  - 重复销毁、版本不匹配的失效句柄不触发；同一监听器重复登记为 no-op；注销未登记的实例为 no-op。
+  - 组件读取失败（理论不应发生）静默跳过，不抛异常。
+  - 回调内允许销毁其它实体（嵌套事件快照各自隔离）；回调内再次销毁同一实体会被版本校验拦截，不产生二次回调。
+  - 回调抛异常会中断本次事件剩余派发并向上抛出，未派发的快照被丢弃，不污染后续事件。
+
+---
+
 ## 并行系统（简介）
 
 实现 `IParallelSystem<T1,...>`，在 `OnUpdate(JobEntityQuery<...> queryResult, ref SystemUpdateContext updateContext)` 中遍历 `queryResult`。在主线程系统的 `OnUpdate` 里通过 `updateContext.AddParallelSystem<TSystem, T1, ...>()` 注册作业。

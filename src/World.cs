@@ -15,6 +15,7 @@ namespace ExtenderApp.ECS
         internal DateTime CreationTime { get; }
 
         internal EntityManager EManager { get; }
+        internal EntityDestroyListenerManager DestroyListenerManager { get; }
         internal ArchetypeManager AManager { get; }
         internal StructureVersionManager SVManager { get; }
         internal EntityQueryManager EQManager { get; }
@@ -60,7 +61,8 @@ namespace ExtenderApp.ECS
             options ??= WorldOptions.Default;
             Options = options;
             Name = name;
-            EManager = new();
+            DestroyListenerManager = new();
+            EManager = new(DestroyListenerManager);
             SVManager = new();
 
             ArchetypeRepository = new();
@@ -105,6 +107,7 @@ namespace ExtenderApp.ECS
 
             PJManager.Dispose();
             base.DisposeManagedResources();
+            DestroyListenerManager.Clear();
             SCManager.Dispose();
             AManager.Dispose();
         }
