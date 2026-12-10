@@ -373,8 +373,9 @@ namespace ExtenderApp.ECS.Entities
 
         /// <summary>
         /// 销毁单个实体并触发销毁监听（单删与批删共用，覆盖直接销毁、级联、按查询销毁与命令回放等全部路径）。
-        /// 流程：存活校验 → 捕获已监听组件的销毁前快照 → 移除 Archetype 行（版本 +1） → 派发监听回调。
-        /// 「先移除再派发」使回调内再次销毁同一实体被版本校验拦截，不会重复回调；回调内销毁其它实体则按嵌套 LIFO 各自派发，快照互不串扰。
+        /// 流程：存活校验 → 派发监听回调（读取组件当前值并立即回调，不保存快照） → 移除 Archetype 行（版本 +1）。
+        /// 注意：回调发生在行移除之前，回调内销毁其它实体安全（嵌套派发各读各的行）；
+        /// 回调内销毁同一实体会导致递归回调，属未定义行为，禁止。
         /// </summary>
         /// <param name="entity">要销毁的实体句柄。</param>
         private void DestroyOne(Entity entity)
@@ -393,9 +394,8 @@ namespace ExtenderApp.ECS.Entities
             var archetype = info.Archetype;
             int archetypeIndex = info.ArchetypeIndex;
 
-            bool captured = false;
             if (archetype != null)
-                captured = _destroyListenerManager.CaptureDestroyed(archetype, archetypeIndex);
+                _destroyListenerManager.NotifyDestroyed(archetype, archetypeIndex);
 
             if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var removedArchetypeIndex))
             {
@@ -403,9 +403,6 @@ namespace ExtenderApp.ECS.Entities
 
                 if (!changedEntity.IsEmpty)
                     TryChangedArchetypeIndex(changedEntity, removedArchetypeIndex);
-
-                if (captured)
-                    _destroyListenerManager.DispatchCaptured();
             }
         }
 

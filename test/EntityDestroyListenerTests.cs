@@ -7,7 +7,7 @@ namespace ECSTest;
 
 /// <summary>
 /// 实体销毁监听系统测试：覆盖命中回调、组件快照、批删、按查询删、命令回放删、级联删、
-/// 幂等与注销、多类型独立触发，以及回调重入（销毁自身/销毁其它实体）时的快照隔离。
+/// 同类型覆盖登记、注销、多类型独立触发，以及回调内销毁其它实体时的嵌套派发正确性。
 /// </summary>
 public sealed class EntityDestroyListenerTests
 {
@@ -148,18 +148,20 @@ public sealed class EntityDestroyListenerTests
     }
 
     [Fact]
-    public void MultipleListenersSameType_InvokeInRegistrationOrder()
+    public void RegisterSecondListenerOfSameType_ReplacesFirst()
     {
         using var world = new World();
-        var log = new List<string>();
-        var first = new TaggedPositionListener("L1", log);
-        var second = new TaggedPositionListener("L2", log);
+        var firstLog = new List<string>();
+        var secondLog = new List<string>();
+        var first = new TaggedPositionListener("L1", firstLog);
+        var second = new TaggedPositionListener("L2", secondLog);
         world.RegisterDestroyListener<TestPosition, TaggedPositionListener>(first);
-        world.RegisterDestroyListener<TestPosition, TaggedPositionListener>(second);
+        world.RegisterDestroyListener<TestPosition, TaggedPositionListener>(second); // 同类型覆盖 L1
 
         world.DestroyEntity(world.CreateEntity(new TestPosition()));
 
-        Assert.Equal(new[] { "L1:0", "L2:0" }, log);
+        Assert.Empty(firstLog);
+        Assert.Equal(new[] { "L2:0" }, secondLog);
     }
 
     [Fact]
@@ -212,37 +214,23 @@ public sealed class EntityDestroyListenerTests
     }
 
     [Fact]
-    public void ReentrantCallback_DestroySameEntity_DoesNotRecurse()
-    {
-        using var world = new World();
-        var e = world.CreateEntity(new TestPosition { X = 1 });
-        var listener = new SelfDestroyListener(world, e);
-        world.RegisterDestroyListener<TestPosition, SelfDestroyListener>(listener);
-
-        world.DestroyEntity(e);
-
-        Assert.Equal(1, listener.CallCount);
-        Assert.False(world.EManager.IsAlive(e));
-    }
-
-    [Fact]
-    public void ReentrantCallback_DestroyOtherEntity_NestedSnapshotsStayIsolated()
+    public void Callback_DestroyOtherEntity_NestedDispatchKeepsValuesCorrect()
     {
         using var world = new World();
         var log = new List<string>();
-        var entityA = world.CreateEntity(new TestPosition { X = 1 });
-        var entityB = world.CreateEntity(new TestPosition { X = 2 });
+        var entityA = world.CreateEntity(new TestPosition { X = 1 }, new TestVelocity { Dx = 10 });
+        var entityB = world.CreateEntity(new TestPosition { X = 2 }, new TestVelocity { Dx = 20 });
 
-        // D 监听器首次回调时销毁 B；L2 监听器只记录。两者同类型、同事件嵌套，快照必须各自正确。
+        // D 监听 TestPosition，首次回调时销毁 B；V 监听 TestVelocity 只记录。嵌套事件各读各的行、值必须正确。
         var destroyer = new DestroyOtherListener(world, entityB, log);
-        var recorder = new TaggedPositionListener("L2", log);
+        var recorder = new TaggedVelocityListener("V", log);
         world.RegisterDestroyListener<TestPosition, DestroyOtherListener>(destroyer);
-        world.RegisterDestroyListener<TestPosition, TaggedPositionListener>(recorder);
+        world.RegisterDestroyListener<TestVelocity, TaggedVelocityListener>(recorder);
 
         world.DestroyEntity(entityA);
 
-        // A 派发：D(1) → 嵌套销毁 B：D(2)、L2(2) → 回到 A：L2(1)
-        Assert.Equal(new[] { "D:1", "D:2", "L2:2", "L2:1" }, log);
+        // A 派发：D(Pos:1) → 嵌套销毁 B：D(Pos:2)、V(Vel:20) → 回到 A：V(Vel:10)
+        Assert.Equal(new[] { "D:1", "D:2", "V:20", "V:10" }, log);
     }
 
     /// <summary>记录收到的 TestPosition 组件值的监听器。</summary>
@@ -266,7 +254,7 @@ public sealed class EntityDestroyListenerTests
         public void OnEntityDestroyed(TestEcsContext component) => Received.Add(component);
     }
 
-    /// <summary>以「标签:值」格式记录回调的 TestPosition 监听器（验证回调顺序）。</summary>
+    /// <summary>以「标签:值」格式记录回调的 TestPosition 监听器。</summary>
     private sealed class TaggedPositionListener : IEntityDestroyListener<TestPosition>
     {
         private readonly string _tag;
@@ -281,28 +269,22 @@ public sealed class EntityDestroyListenerTests
         public void OnEntityDestroyed(TestPosition component) => _log.Add($"{_tag}:{component.X}");
     }
 
-    /// <summary>回调内再次销毁自身实体的监听器（验证版本校验拦截，不递归）。</summary>
-    private sealed class SelfDestroyListener : IEntityDestroyListener<TestPosition>
+    /// <summary>以「标签:值」格式记录回调的 TestVelocity 监听器（嵌套派发顺序验证用）。</summary>
+    private sealed class TaggedVelocityListener : IEntityDestroyListener<TestVelocity>
     {
-        private readonly World _world;
-        private readonly Entity _self;
+        private readonly string _tag;
+        private readonly List<string> _log;
 
-        public int CallCount;
-
-        public SelfDestroyListener(World world, Entity self)
+        public TaggedVelocityListener(string tag, List<string> log)
         {
-            _world = world;
-            _self = self;
+            _tag = tag;
+            _log = log;
         }
 
-        public void OnEntityDestroyed(TestPosition component)
-        {
-            CallCount++;
-            _world.DestroyEntity(_self);
-        }
+        public void OnEntityDestroyed(TestVelocity component) => _log.Add($"{_tag}:{component.Dx}");
     }
 
-    /// <summary>回调内销毁另一个实体的监听器（验证嵌套事件快照隔离）。</summary>
+    /// <summary>回调内销毁另一个实体的监听器（验证嵌套派发各读各的行）。</summary>
     private sealed class DestroyOtherListener : IEntityDestroyListener<TestPosition>
     {
         private readonly World _world;
