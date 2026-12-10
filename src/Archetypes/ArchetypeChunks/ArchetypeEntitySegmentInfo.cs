@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Components;
+using ExtenderApp.ECS.Components;
 
 namespace ExtenderApp.ECS.Archetypes
 {
@@ -53,20 +53,26 @@ namespace ExtenderApp.ECS.Archetypes
         {
             changedEntity = Entity.Empty;
             changedHandle = default!;
-            removedHandle = ComponentHandles[index];
+            removedHandle = default!;
 
             if (index < 0 || index >= Count)
                 return;
 
+            removedHandle = ComponentHandles[index];
+
             int last = Count - 1;
             if (index == last)
             {
+                // 清空槽位，避免残留引用让空段兜底回收（RemoveEmptySegments）把已输出/已搬走的句柄二次入池
+                ComponentHandles[index] = null;
                 Count--;
                 return;
             }
 
             Entities[index] = changedEntity = Entities[last];
             ComponentHandles[index] = changedHandle = ComponentHandles[last];
+            // 清空尾部槽位，避免同一句柄对象在两个槽位被引用
+            ComponentHandles[last] = null;
 
             if (changedHandle != null)
                 changedHandle.GlobalIndex = StartIndex + index;

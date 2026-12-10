@@ -487,14 +487,18 @@ namespace ExtenderApp.ECS.Archetypes
             if (Entities.TryFindLocalIndexForGlobalIndex(globalIndex, out int localIndex, out int chunkIndex))
             {
                 var segment = Entities.Span[chunkIndex];
-                handle = segment.ComponentHandles[localIndex]!;
-                if (handle == null)
+                var existingHandle = segment.ComponentHandles[localIndex];
+                if (existingHandle == null)
                 {
-                    handle = handlePool.Rent();
-                    segment.ComponentHandles[localIndex] = handle;
-                    handle.Manager = this;
-                    handle.GlobalIndex = globalIndex;
+                    existingHandle = handlePool.Rent();
+                    segment.ComponentHandles[localIndex] = existingHandle;
                 }
+
+                handle = existingHandle;
+
+                // 槽位复用时同样刷新归属与行号，防止句柄对象携带过期 GlobalIndex 导致读错行
+                handle.Manager = this;
+                handle.GlobalIndex = globalIndex;
                 return true;
             }
             return false;
@@ -580,6 +584,12 @@ namespace ExtenderApp.ECS.Archetypes
 
             ref var newInfo = ref newManager.Entities.Span[newChunkIndex];
             newInfo.Entities[newLocalIndex] = entity;
+
+            // 覆盖目标槽位前归还残留的旧句柄，避免泄漏（该旧句柄可能由先前移除/搬移的实体遗留）
+            var oldHandle = newInfo.ComponentHandles[newLocalIndex];
+            if (oldHandle != null && !ReferenceEquals(oldHandle, handle))
+                oldHandle.Return();
+
             newInfo.ComponentHandles[newLocalIndex] = handle;
 
             if (handle != null)
