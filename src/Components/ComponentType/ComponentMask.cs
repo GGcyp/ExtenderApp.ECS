@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -612,11 +612,6 @@ namespace ExtenderApp.ECS
             private ComponentType _current;
 
             /// <summary>
-            /// 当前段的基偏移（以位为单位）：0、64、128 或 192 等。 用于将段内的位索引转换为全局组件索引。
-            /// </summary>
-            private int _baseOffset;
-
-            /// <summary>
             /// 使用提供的八个段值创建枚举器。
             /// </summary>
             /// <param name="w0">段 0 的值。</param>
@@ -651,7 +646,6 @@ namespace ExtenderApp.ECS
                 this.w7 = w7;
 
                 _current = ComponentType.Empty;
-                _baseOffset = 0;
             }
 
             /// <summary>
@@ -669,70 +663,56 @@ namespace ExtenderApp.ECS
             {
                 if (w0 != 0)
                 {
-                    _current = GetComponentType(w0);
+                    _current = GetComponentType(w0, 0);
                     w0 &= w0 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w1 != 0)
                 {
-                    _current = GetComponentType(w1);
+                    _current = GetComponentType(w1, 64);
                     w1 &= w1 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w2 != 0)
                 {
-                    _current = GetComponentType(w2);
+                    _current = GetComponentType(w2, 128);
                     w2 &= w2 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w3 != 0)
                 {
-                    _current = GetComponentType(w3);
+                    _current = GetComponentType(w3, 192);
                     w3 &= w3 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w4 != 0)
                 {
-                    _current = GetComponentType(w4);
+                    _current = GetComponentType(w4, 256);
                     w4 &= w4 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w5 != 0)
                 {
-                    _current = GetComponentType(w5);
+                    _current = GetComponentType(w5, 320);
                     w5 &= w5 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w6 != 0)
                 {
-                    _current = GetComponentType(w6);
+                    _current = GetComponentType(w6, 384);
                     w6 &= w6 - 1;
                     return true;
                 }
 
-                _baseOffset += 64;
-
                 if (w7 != 0)
                 {
-                    _current = GetComponentType(w7);
+                    _current = GetComponentType(w7, 448);
                     w7 &= w7 - 1;
                     return true;
                 }
@@ -744,12 +724,13 @@ namespace ExtenderApp.ECS
             /// 将段内最低位的位索引转换为 ComponentType。 使用 BitOperations.TrailingZeroCount 获取最低 1 位的位置。
             /// </summary>
             /// <param name="w">要计算的段值。</param>
+            /// <param name="baseOffset">该段的基偏移（段序号 × 64）。</param>
             /// <returns>对应的 ComponentType。</returns>
             [MethodImpl(MethodImplOptions.AggressiveInlining)]
-            private ComponentType GetComponentType(ulong w)
+            private ComponentType GetComponentType(ulong w, int baseOffset)
             {
                 int tz = BitOperations.TrailingZeroCount(w);
-                return ComponentType.GetCommandType((ushort)(_baseOffset + tz));
+                return ComponentType.GetCommandType((ushort)(baseOffset + tz));
             }
 
             /// <summary>
@@ -765,7 +746,6 @@ namespace ExtenderApp.ECS
                 w5 = _w5;
                 w6 = _w6;
                 w7 = _w7;
-                _baseOffset = 0;
             }
 
             /// <summary>
