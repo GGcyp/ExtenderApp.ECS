@@ -305,6 +305,19 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
+        /// 尝试按列索引获取指定组件列的块列表（非泛型版本）。
+        /// </summary>
+        /// <param name="cloumn">组件列索引。</param>
+        /// <param name="chunks">输出块列表。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool TryGetChunkList(int cloumn, [NotNullWhen(true)] out ArchetypeChunkList chunks)
+        {
+            chunks = default!;
+            return _chunkManager.TryGetChunkListForColumn(cloumn, out chunks);
+        }
+
+        /// <summary>
         /// 尝试按列索引获取头块（强类型版本）。
         /// </summary>
         /// <typeparam name="T"> 组件类型。 </typeparam>

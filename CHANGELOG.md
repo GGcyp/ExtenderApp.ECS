@@ -1,57 +1,106 @@
-# 更新日志
+# 变更记录
 
-本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/) 约定（当前处于 0.x 阶段，破坏性变更建议升次版本号）。
+本文档按版本记录 ExtenderApp.ECS 的破坏性变更、新特性与缺陷修复。版本号遵循语义化版本；当前 `src/ExtenderApp.ECS.csproj` 中的 Version 仍为 0.0.5，本条目对应下一版本（拟 0.1.0，尚未在 csproj 中落版）。
 
-## [0.1.0] - 2026-12-13
+## 0.1.0（未发布）
+
+**主题：并行系统去 arity 化 + arity 展开生成化。**
+
+本版本消除了全部手工按组件个数（arity ≤ 5）展开的 API 面：并行系统改为委托驱动（运行时按签名解析列），查询构建与行类型等不可约的 arity 展开改由 `tools/gen-arity.ps1` 生成，并修复了手工展开时代累积的漂移与缺陷。
 
 ### 破坏性变更
 
-- `CommandBuffer.AddComponent/SetComponent(Entity, T)` 带数据重载的约束由 `struct` 收紧为 `unmanaged`：含引用字段的结构体与 `class` 组件不再支持带数据载荷的命令（可用无载荷的 `AddComponent<T>(Entity)`）。
-- `World.CreateEntity(ComponentMask)` 传空掩码改抛 `ArgumentException`（原为 `ArgumentNullException`）。
-- `SystemUpdateContext.TryGetLookup` / `SystemCreateContext.TryGetLookup` 由「无效时抛异常」改为返回 `false`。
-- 线程校验模型：由全局静态主线程记录改为「创建该 World 的线程」（多个 World 可各自绑定线程，后台线程创建的 World 不再锁死全局校验）。
-- `GetChildren(Entity.Empty)` 不再返回「关系列未写入目标」的行，仅返回显式 `AddRelation` 建立的子实体。
+- `IParallelSystem<T1..T5>` 五个泛型接口删除，仅保留非泛型 `IParallelSystem`：
+  `void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)`。
+- `JobEntityQuery<T1..T5>` 五个泛型类型删除；非泛型 `JobEntityQuery` 新增 `ForEach` 委托遍历，
+  组件类型由委托签名决定，配套委托类型 `JobForEach<T1..T5>`、`JobForEachEntity`。
+- `AddParallelSystem` 由 60 个重载减至 6 个：
+  - `AddParallelSystem<TSystem>()`
+  - `AddParallelSystem<TSystem>(Type? barrier = null)`
+  - `AddParallelSystem<TSystem>(in TSystem system, Type? barrier = null)`
+  - `AddParallelSystem<TSystem>(EntityQueryBuilder queryBuilder, Type? barrier = null)`
+  - `AddParallelSystem<TSystem>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)`
+  - `AddParallelSystem<TSystem, TBarrier>()` / `AddParallelSystem<TSystem, TBarrier>(in TSystem system)`
 
-### 修复：内存安全与数据正确性
+  旧的三泛型屏障调用 `AddParallelSystem<Job, Pos, Barrier>()` 须改为 `AddParallelSystem<Job, Barrier>()`。
+- `EntityQueryBuilder<TQ1..TQ5>` 五个泛型结构体删除；`World`/`SystemCreateContext`/`SystemUpdateContext`
+  上的 `With<T1..T5>` 十五个方法删除。等价写法：
+  `world.QueryBuilder().WithAll<T1>().WithAll<T2>().WithNone<T3>().Build<T1, T2>()`。
+- 委托签名（组件组合、重复组件、非 void 返回）的校验时机由编译期推迟到首次执行（表达式树构建期，
+  立即抛出 `NotSupportedException`，非静默失败）。`JobForEach<T1..T5>` 仍保证组件类型本身编译期正确。
+- 类型化查询的 `Query<TDelegate>` 与 `SkipUnchanged()` 组合不再跳过未变更块（静态 foreach 遍历不受影响）。
 
-- 组件类型注册表超过 511 种时无守卫，导致 `ComponentMask` 越界写内存；现超限抛异常。关系（63）与共享组件（256）注册同样补全守卫；三类注册表的首次触达注册加锁，消除并发静态初始化竞态。
-- 实体销毁/迁移后持有的陈旧 `EntityComponentOperation` 与 `EntityComponentLookup` 会读写其它实体的行；现校验行归属与句柄代数，句柄对象被其它行复用后旧 lookup 立即失效。
-- 命令缓冲回放组件增删改（Add/Remove/Set/Modify）迁移时静默丢弃实体既有关系类型；现迁移时保留关系掩码，与主线程 API 语义一致。
-- `CommandBuffer.ModifyComponent` 写入越界必抛且回放端缺失解析分支；现已可正常往返。
-- `SkipUnchanged` 传当前结构版本导致遍历几乎为空；现改为调用点捕获快照，实体行与组件列按版本同步跳过。
-- Archetype 移除后仓库切片索引错误（可负数越界）且查询缓存悬挂已释放的原型；现改为仓库结构版本号 + 查询匹配集整体重建。
-- 首代存活实体（Version=0）被存活枚举器误判为空槽；回收槽位现清零 Id。
-- `ArchetypeChunkManager.AddToColumns` 批量列填充在单块容纳全部请求时死循环（含首块容量负索引越界）。
-- `ComponentMask.TryGetEncodedPosition(mask, positions)` 多类型重载跨段编码位置计算错误。
-- 销毁监听多监听器重入时取值互相污染；现两阶段捕获（先取全部组件值、后统一回调，LIFO 栈支持嵌套销毁）。
+### 迁移示例
 
-### 性能
+```csharp
+// 旧（0.0.5）
+struct MoveJob : IParallelSystem<TestPosition, TestVelocity>
+{
+    public void OnUpdate(JobEntityQuery<TestPosition, TestVelocity> q, ref SystemUpdateContext ctx)
+    {
+        foreach (var row in q)
+        {
+            row.Deconstruct(out RefRW<TestPosition> p, out RefRW<TestVelocity> v);
+            p.Value.X += v.Value.Dx;
+        }
+    }
+}
+updateContext.AddParallelSystem<MoveJob, TestPosition, TestVelocity, PhysicsBarrier>();
 
-- 单实体销毁每次全量扫描实体段表（O(段数)）；现只从尾部回收连续空段，摊销 O(1)。
-- 实体创建增加段扫描提示（环绕），避免每次都从首段线性查找。
-- 存活实体枚举器跨段推进不再每次 `ToArray()` 分配。
-- `GetChildren` / `GetEntitiesWithRelation` 由全表线性扫描改为关系目标索引，复杂度 O(子实体数)；级联删除不再随实体数平方增长。
-- 查询缓存失效由「原型数量比较」改为「结构版本比较」，移除原型时查询结果不再失效悬挂。
+// 新（0.1.0）
+struct MoveJob : IParallelSystem
+{
+    public void OnUpdate(JobEntityQuery q, ref SystemUpdateContext ctx)
+        => q.ForEach((ref TestPosition p, ref TestVelocity v) => p.X += v.Dx);
+}
+updateContext.AddParallelSystem<MoveJob, PhysicsBarrier>();
+```
 
-### 修复：查询与语义
+### 新特性
 
-- `EntityQueryDesc.IsEmpty` 现检查 Query/All/Any/None/Relation 全部掩码，纯关系查询不再被误判为空。
-- `CommandBuffer` 组件数据命令增加 64KB 单命令上限守卫，超限抛异常而非静默截断。
+- 并行系统注册无需再声明组件泛型；使用无参 `AddParallelSystem<TSystem>()` 时按委托签名过滤原型
+  （缺列原型自动跳过），使用 `EntityQueryBuilder` 参数可精确控制查询条件。
+- 组件个数上限可配置：`tools/gen-arity.ps1 -Arity N`（默认 5）重新生成全部 arity 展开；
+  `-Check` 模式做漂移检测（与模板输出不一致时以非零退出码失败）。
+- 运行时执行器（主线程 `Query<TDelegate>` 与并行 `ForEach`）按委托签名动态构造行枚举器并缓存编译结果，
+  无 arity 上限（上限仅取决于生成器配置）。
 
-### 工程与卫生
+### 缺陷修复
 
-- 6 个 GBK 编码源文件统一转换为 UTF-8（无 BOM）。
-- 文件名与类名拼写纠正：`Entiy.cs` → `Entity.cs`、`Wrold.Query.cs` → `World.Query.cs`、`*ArchetTypeChunk` → `*ArchetypeChunk`。
-- 移除全局静态 `MainThreadDetector`；线程校验改为 per-World 创建线程。
-- `SystemSchedulerGroup` 在已创建/已启动后追加系统时，生命周期回调顺序与组状态对齐。
-- 更新 README：类型上限、SkipUnchanged 快照语义、关系目标索引、共享组件语义、命令缓冲 unmanaged 约束、ModifyComponent 说明。
+- 修复 tag（空）组件导致并行切片退化：`AreAllColumnsAligned` 原先遍历原型全部组件列，
+  空组件列无块列表被判为错位，导致带 tag 的原型永远单作业全量执行；现跳过空组件列（视为恒对齐）。
+- 修复手工 arity 展开的漂移（如 `WithAll<T>()` 与 `WithAny<T>()` 的 struct 约束不一致等）；
+  此类代码现由生成器单一模板产出，漂移由 `-Check` 兜底。
+- 主线程与并行委托执行器统一为共享的行循环构建器（`EntityQueryDelegateInvoker.BuildRowLoop`），
+  消除两份同构的表达式树编译逻辑。
+
+### 架构变更
+
+- 删除类型：`IParallelSystem<T1..T5>`、`JobEntityQuery<T1..T5>`、`ParallelSystemProvider<T1..T5>`、
+  `ParallelSystemWorkItem<T1..T5>`、`ParallelSystemsExpansion.AddWorkItem<T1..T5>`、
+  `ParallelJobQueryBuilders`（整文件）。
+- 新增：`JobQueryDelegateInvoker`（并行委托运行时执行器）、`ArityTypes`（开放泛型类型注册表，生成）、
+  `tools/gen-arity.ps1`（arity 展开生成器）。
+- arity 展开由生成器管理（9 个文件 15 个生成区 + 2 个整文件生成），维护约定：
+  改展开模板后运行 `tools/gen-arity.ps1` 并提交产物；CI 或本地以 `-Check` 校验漂移。
+- 行数变化（重构前后）：`EntityQueryBuilder.cs` 2236 → 397 行；
+  `EntityQueryDelegateInvoker.cs` 694 → 421 行；`AddParallelSystem` 60 → 6 个重载；
+  并行侧 arity 结构约 1500 行 → 0 行。
+
+### 已知限制
+
+- `EntityQueryRow<T1..Tn>` 的元组隐式转换受 `ValueTuple` 8 元素上限约束：n ≥ 8 时跳过
+  `(T..., Entity)` 形式、n ≥ 9 时跳过全部元组形式；`Deconstruct` 与单列转换不受限。
+- 委托执行器依赖表达式树编译（`Expression.Compile`）：NativeAOT/IL2CPP 环境不可用，
+  Trim 需以 `DynamicDependency` 保留封闭泛型实例化。若目标平台包含 AOT，需以源生成器
+  替换运行时执行器（反射面已收敛至两个文件）。
+- `World.CreateEntity<T1..T5>` 与 `EntityComponentOperation.AddComponent<T1..T5>` 仍为手写
+  arity-5（实体/组件操作路径，非查询路径），6 组件实体可用 `CreateEntity` 五个组件后
+  `AddComponent<T>()` 单参数补齐。
 
 ### 测试
 
-- 新增 `FixRegressionTests`（8 个用例）：ModifyComponent 往返、命令缓冲关系保留、SkipUnchanged 快照、陈旧 lookup 失效、销毁监听嵌套销毁、存活枚举、跨线程调用拒绝、关系索引覆盖迁移。
-- 既有 `WorldEntityTests.CreateEntity_EmptyMask_Throws` 随异常类型变更同步更新。
-- 全套测试 120/120 通过。
-
-## [0.0.5] 及更早
-
-（本文件自 0.0.6 起维护，历史版本未回溯记录。）
+- 测试总数 120 → 124，全部通过；bench 项目编译通过。
+- 新增：并行双组件 + Entity 参数写回、主线程委托遍历 ×2、tag 对齐回归测试
+  （分布于 `WorldParallelForEachTests` 与 `WorldQueryTwoComponentTests`）。
+- 迁移：`WorldSystemBarrierTests` 四个作业系统与全部注册调用迁移至新 API。

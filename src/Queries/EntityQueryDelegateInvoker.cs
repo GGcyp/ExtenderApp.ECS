@@ -7,6 +7,7 @@ namespace ExtenderApp.ECS.Queries
 {
     /// <summary>
     /// EntityQuery 的委托执行器。 用于根据委托参数类型，将当前查询中的组件列自动映射到值枚举、 <see cref="RefRO{T}" /> 或 <see cref="RefRW{T}" /> 访问器， 并通过表达式树生成一次性执行逻辑后缓存，避免重复反射开销。
+    /// 行组件类型由委托签名决定，行枚举器按组件个数在运行时构造，无需按组件个数展开泛型。
     /// </summary>
     internal static class EntityQueryDelegateInvoker
     {
@@ -33,55 +34,6 @@ namespace ExtenderApp.ECS.Queries
             => Cache<TDelegate>.Invoker(query, @delegate);
 
         /// <summary>
-        /// 执行单组件查询对应的委托。
-        /// </summary>
-        public static void Invoke<TDelegate, T1>(EntityQuery<T1> query, TDelegate @delegate)
-            where TDelegate : Delegate
-            => Cache<TDelegate, T1>.Invoker(query, @delegate);
-
-        /// <summary>
-        /// 执行双组件查询对应的委托。
-        /// </summary>
-        public static void Invoke<TDelegate, T1, T2>(EntityQuery<T1, T2> query, TDelegate @delegate)
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            => Cache<TDelegate, T1, T2>.Invoker(query, @delegate);
-
-        /// <summary>
-        /// 执行三组件查询对应的委托。
-        /// </summary>
-        public static void Invoke<TDelegate, T1, T2, T3>(EntityQuery<T1, T2, T3> query, TDelegate @delegate)
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            where T3 : struct
-            => Cache<TDelegate, T1, T2, T3>.Invoker(query, @delegate);
-
-        /// <summary>
-        /// 执行四组件查询对应的委托。
-        /// </summary>
-        public static void Invoke<TDelegate, T1, T2, T3, T4>(EntityQuery<T1, T2, T3, T4> query, TDelegate @delegate)
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            where T3 : struct
-            where T4 : struct
-            => Cache<TDelegate, T1, T2, T3, T4>.Invoker(query, @delegate);
-
-        /// <summary>
-        /// 执行五组件查询对应的委托。
-        /// </summary>
-        public static void Invoke<TDelegate, T1, T2, T3, T4, T5>(EntityQuery<T1, T2, T3, T4, T5> query, TDelegate @delegate)
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            where T3 : struct
-            where T4 : struct
-            where T5 : struct
-            => Cache<TDelegate, T1, T2, T3, T4, T5>.Invoker(query, @delegate);
-
-        /// <summary>
         /// 非泛型 EntityQuery 的调用器缓存入口。 延迟根据实际查询的组件类型构建并缓存执行器，避免在类型初始化时期就触发编译。
         /// </summary>
         private static class Cache<TDelegate>
@@ -106,85 +58,10 @@ namespace ExtenderApp.ECS.Queries
                     return _map.GetOrAdd(key, _ =>
                     {
                         if (mask.IsEmpty)
-                            return BuildInvoker<EntityQuery, TDelegate>(null);
+                            return BuildEntityOnlyInvoker<EntityQuery, TDelegate>();
 
                         Type[] types = ResolveEntityQueryRowComponentOrder(mask);
-
-                        // Build a thin wrapper that constructs a typed EntityQuery<TSystem...> from EntityQuery.Core
-                        // and forwards to the corresponding generic Cache<TDelegate, TSystem...>.Invoker delegate.
-                        var outer = typeof(EntityQueryDelegateInvoker);
-                        Type cacheTypeDef = outer.GetNestedType($"Cache`{1 + types.Length}", BindingFlags.NonPublic)!
-                            ?? throw new InvalidOperationException("Cannot find nested Cache type definition.");
-
-                        var genericArgs = new Type[1 + types.Length];
-                        genericArgs[0] = typeof(TDelegate);
-                        for (int i = 0; i < types.Length; i++) genericArgs[i + 1] = types[i];
-
-                        var closedCacheType = cacheTypeDef.MakeGenericType(genericArgs);
-                        var invokerField = closedCacheType.GetField("Invoker", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
-                            ?? throw new InvalidOperationException("Invoker field not found on cache type.");
-
-                        var invokerDelegate = (Delegate)invokerField.GetValue(null)!;
-
-                        // Build Expression: (EntityQuery q, TDelegate d) => invokerDelegate(new EntityQuery<TSystem...>(q.Core), d)
-                        var qParam = Expression.Parameter(typeof(EntityQuery), "q");
-                        var dParam = Expression.Parameter(typeof(TDelegate), "d");
-
-                        // Get EntityQueryCore property
-                        var coreProp = typeof(EntityQuery).GetProperty("Core", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-                        var coreExpr = Expression.Property(qParam, coreProp);
-
-                        // 构造 EntityQuery<T1,...>(core, skipUnchanged: false)。元数据上 ctor 为 (EntityQueryCore, bool)，无单独单参构造函数。
-                        Expression typedQueryExpr;
-                        var ctorParamTypes = new[] { typeof(EntityQueryCore), typeof(bool) };
-                        var skipUnchangedExpr = Expression.Constant(false);
-
-                        if (types.Length == 1)
-                        {
-                            var tq = typeof(EntityQuery<>).MakeGenericType(types[0]);
-                            var ctor = tq.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, ctorParamTypes, null)
-                                       ?? throw new InvalidOperationException($"Typed EntityQuery ctor not found: {tq.Name}.");
-                            typedQueryExpr = Expression.New(ctor, coreExpr, skipUnchangedExpr);
-                        }
-                        else if (types.Length == 2)
-                        {
-                            var tq = typeof(EntityQuery<,>).MakeGenericType(types[0], types[1]);
-                            var ctor = tq.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, ctorParamTypes, null)
-                                       ?? throw new InvalidOperationException($"Typed EntityQuery ctor not found: {tq.Name}.");
-                            typedQueryExpr = Expression.New(ctor, coreExpr, skipUnchangedExpr);
-                        }
-                        else if (types.Length == 3)
-                        {
-                            var tq = typeof(EntityQuery<,,>).MakeGenericType(types[0], types[1], types[2]);
-                            var ctor = tq.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, ctorParamTypes, null)
-                                       ?? throw new InvalidOperationException($"Typed EntityQuery ctor not found: {tq.Name}.");
-                            typedQueryExpr = Expression.New(ctor, coreExpr, skipUnchangedExpr);
-                        }
-                        else if (types.Length == 4)
-                        {
-                            var tq = typeof(EntityQuery<,,,>).MakeGenericType(types[0], types[1], types[2], types[3]);
-                            var ctor = tq.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, ctorParamTypes, null)
-                                       ?? throw new InvalidOperationException($"Typed EntityQuery ctor not found: {tq.Name}.");
-                            typedQueryExpr = Expression.New(ctor, coreExpr, skipUnchangedExpr);
-                        }
-                        else if (types.Length == 5)
-                        {
-                            var tq = typeof(EntityQuery<,,,,>).MakeGenericType(types[0], types[1], types[2], types[3], types[4]);
-                            var ctor = tq.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public, null, ctorParamTypes, null)
-                                       ?? throw new InvalidOperationException($"Typed EntityQuery ctor not found: {tq.Name}.");
-                            typedQueryExpr = Expression.New(ctor, coreExpr, skipUnchangedExpr);
-                        }
-                        else
-                        {
-                            // fallback to building with BuildInvoker (less efficient)
-                            return BuildInvoker<EntityQuery, TDelegate>(types);
-                        }
-
-                        var invokeConst = Expression.Constant(invokerDelegate);
-                        var invokeCall = Expression.Invoke(invokeConst, typedQueryExpr, dParam);
-
-                        var lambda = Expression.Lambda<Action<EntityQuery, TDelegate>>(invokeCall, qParam, dParam).Compile();
-                        return lambda;
+                        return BuildRowInvoker<TDelegate>(types);
                     });
                 }
 
@@ -204,7 +81,7 @@ namespace ExtenderApp.ECS.Queries
                 }
 
                 /// <summary>
-                /// 按 <typeparamref name="TDelegate"/> 的 Invoke 参数顺序解析组件 CLR 类型，并与 Query 掩码做多重集校验；该顺序即 <c>EntityQuery&lt;T1,...&gt;</c> 行类型顺序。
+                /// 按 <typeparamref name="TDelegate"/> 的 Invoke 参数顺序解析组件 CLR 类型，并与 Query 掩码做多重集校验；该顺序即行枚举器的列顺序。
                 /// </summary>
                 private static Type[] ResolveEntityQueryRowComponentOrder(ComponentMask mask)
                 {
@@ -286,85 +163,6 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// 单组件查询的静态缓存。 每种委托签名只会编译一次执行器。
-        /// </summary>
-        private static class Cache<TDelegate, T1>
-            where TDelegate : Delegate
-        {
-            internal static readonly Action<EntityQuery<T1>, TDelegate> Invoker = Build();
-
-            private static Action<EntityQuery<T1>, TDelegate> Build()
-                => BuildInvoker<EntityQuery<T1>, TDelegate>(
-                    [typeof(T1)]);
-        }
-
-        /// <summary>
-        /// 双组件查询的静态缓存。
-        /// </summary>
-        private static class Cache<TDelegate, T1, T2>
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-        {
-            internal static readonly Action<EntityQuery<T1, T2>, TDelegate> Invoker = Build();
-
-            private static Action<EntityQuery<T1, T2>, TDelegate> Build()
-                => BuildInvoker<EntityQuery<T1, T2>, TDelegate>(
-                    [typeof(T1), typeof(T2)]);
-        }
-
-        /// <summary>
-        /// 三组件查询的静态缓存。
-        /// </summary>
-        private static class Cache<TDelegate, T1, T2, T3>
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            where T3 : struct
-        {
-            internal static readonly Action<EntityQuery<T1, T2, T3>, TDelegate> Invoker = Build();
-
-            private static Action<EntityQuery<T1, T2, T3>, TDelegate> Build()
-                => BuildInvoker<EntityQuery<T1, T2, T3>, TDelegate>(
-                    [typeof(T1), typeof(T2), typeof(T3)]);
-        }
-
-        /// <summary>
-        /// 四组件查询的静态缓存。
-        /// </summary>
-        private static class Cache<TDelegate, T1, T2, T3, T4>
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            where T3 : struct
-            where T4 : struct
-        {
-            internal static readonly Action<EntityQuery<T1, T2, T3, T4>, TDelegate> Invoker = Build();
-
-            private static Action<EntityQuery<T1, T2, T3, T4>, TDelegate> Build()
-                => BuildInvoker<EntityQuery<T1, T2, T3, T4>, TDelegate>(
-                    [typeof(T1), typeof(T2), typeof(T3), typeof(T4)]);
-        }
-
-        /// <summary>
-        /// 五组件查询的静态缓存。
-        /// </summary>
-        private static class Cache<TDelegate, T1, T2, T3, T4, T5>
-            where TDelegate : Delegate
-            where T1 : struct
-            where T2 : struct
-            where T3 : struct
-            where T4 : struct
-            where T5 : struct
-        {
-            internal static readonly Action<EntityQuery<T1, T2, T3, T4, T5>, TDelegate> Invoker = Build();
-
-            private static Action<EntityQuery<T1, T2, T3, T4, T5>, TDelegate> Build()
-                => BuildInvoker<EntityQuery<T1, T2, T3, T4, T5>, TDelegate>(
-                    [typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)]);
-        }
-
-        /// <summary>
         /// 在行类型上查找唯一匹配的 <c>op_Implicit</c>（返回 <paramref name="returnType"/>）。
         /// </summary>
         private static MethodInfo FindUniqueRowImplicitOrThrow(Type rowType, Type returnType)
@@ -383,93 +181,169 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// 根据查询组件类型和委托签名构建执行器。 生成后的执行器会：
-        /// 1. 为每个委托参数选择正确的枚举器；
-        /// 2. 同步推进所有枚举器；
-        /// 3. 按参数顺序调用目标委托。
+        /// 构建仅实体查询的执行器：委托必须形如 <c>void (Entity e)</c>，循环推进行枚举器逐实体调用。
         /// </summary>
-        private static Action<TQuery, TDelegate> BuildInvoker<TQuery, TDelegate>(Type[]? queryComponentTypes)
+        private static Action<TQuery, TDelegate> BuildEntityOnlyInvoker<TQuery, TDelegate>()
             where TDelegate : Delegate
         {
             var invokeMethod = typeof(TDelegate).GetMethod(nameof(Action.Invoke))
                 ?? throw new NotSupportedException($"无法找到委托 {typeof(TDelegate)} 的 Invoke 方法。");
+            if (invokeMethod.ReturnType != typeof(void))
+                throw new NotSupportedException($"委托 {typeof(TDelegate)} 必须返回 void。");
+            var parameters = invokeMethod.GetParameters();
+            if (parameters.Length != 1 || parameters[0].ParameterType != typeof(Entity))
+                throw new NotSupportedException($"对于只查询实体的 Query，委托必须形如: void (Entity e)。");
 
+            var qp = Expression.Parameter(typeof(TQuery), "query");
+            var ap = Expression.Parameter(typeof(TDelegate), "action");
+
+            var getEnumMethod = typeof(TQuery).GetMethod("GetEnumerator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new NotSupportedException($"未找到方法 {typeof(TQuery)}.GetEnumerator()。");
+
+            var enumeratorVar = Expression.Variable(getEnumMethod.ReturnType, "_list");
+            var assignEnum = Expression.Assign(enumeratorVar, Expression.Call(qp, getEnumMethod));
+
+            var moveNextMethod = getEnumMethod.ReturnType.GetMethod(nameof(GlobalRowEnumerator.MoveNext));
+            var currentProp = getEnumMethod.ReturnType.GetProperty(nameof(GlobalRowEnumerator.Current));
+            if (moveNextMethod == null || currentProp == null)
+                throw new NotSupportedException("枚举器缺少 MoveNext/Current 方法或属性。");
+
+            var breakLabel = Expression.Label("break_loop");
+
+            var loopBody = Expression.Block(
+                Expression.Call(ap, invokeMethod, Expression.Property(enumeratorVar, currentProp)),
+                Expression.Empty()
+            );
+
+            var loop = Expression.Loop(
+                Expression.IfThenElse(
+                    Expression.Call(enumeratorVar, moveNextMethod),
+                    loopBody,
+                    Expression.Break(breakLabel)
+                ),
+                breakLabel
+            );
+
+            var body = Expression.Block(new[] { enumeratorVar }, assignEnum, loop);
+
+            return Expression.Lambda<Action<TQuery, TDelegate>>(body, qp, ap).Compile();
+        }
+
+        /// <summary>
+        /// 构建组件行执行器：按 <paramref name="types"/> 顺序在运行时构造 <see cref="GlobalRowEnumerator{T1}" /> 行枚举器，行内按委托参数签名取列并调用委托。
+        /// </summary>
+        private static Action<EntityQuery, TDelegate> BuildRowInvoker<TDelegate>(Type[] types)
+            where TDelegate : Delegate
+        {
+            var invokeMethod = typeof(TDelegate).GetMethod(nameof(Action.Invoke))
+                ?? throw new NotSupportedException($"无法找到委托 {typeof(TDelegate)} 的 Invoke 方法。");
             if (invokeMethod.ReturnType != typeof(void))
                 throw new NotSupportedException($"委托 {typeof(TDelegate)} 必须返回 void。");
 
-            var parameters = invokeMethod.GetParameters();
-            if (parameters.Length == 0)
-                throw new NotSupportedException($"委托 {typeof(TDelegate)} 至少需要一个参数。");
+            int n = types.Length;
+            Type rowType = ArityTypes.GetEntityQueryRow(n).MakeGenericType(types);
+            Type rowEnumType = ArityTypes.GetGlobalRowEnumerator(n).MakeGenericType(types);
 
-            // Special-case: queryComponentTypes == null means this is the non-generic EntityQuery (only entities)
-            if (queryComponentTypes == null)
+            var qp = Expression.Parameter(typeof(EntityQuery), "query");
+            var ap = Expression.Parameter(typeof(TDelegate), "action");
+
+            var coreProp = typeof(EntityQuery).GetProperty("Core", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("未找到 EntityQuery.Core 属性。");
+            var coreExpr = Expression.Property(qp, coreProp);
+
+            var getArchetypeEnumeratorMethod = typeof(EntityQueryCore)
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Single(m => m.Name == "GetArchetypeEnumerator" && m.IsGenericMethodDefinition);
+            var getArchetypeEntityEnumeratorMethod = typeof(EntityQueryCore)
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Single(m => m.Name == "GetArchetypeEntityEnumerator" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(ulong));
+
+            var variables = new List<ParameterExpression>();
+            var setup = new List<Expression>();
+
+            var gqeVars = new ParameterExpression[n];
+            for (int j = 0; j < n; j++)
             {
-                // Delegate must accept exactly one parameter of type Entity
-                if (parameters.Length != 1 || parameters[0].ParameterType != typeof(Entity))
-                    throw new NotSupportedException($"对于只查询实体的 Query，委托必须形如: void (Entity e)。");
-
-                var qp = Expression.Parameter(typeof(TQuery), "query");
-                var ap = Expression.Parameter(typeof(TDelegate), "action");
-
-                // Call query.GetEnumerator()
-                var getEnumMethod = typeof(TQuery).GetMethod("GetEnumerator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                    ?? throw new NotSupportedException($"未找到方法 {typeof(TQuery)}.GetEnumerator()。");
-
-                var enumeratorVar = Expression.Variable(getEnumMethod.ReturnType, "_list");
-                var assignEnum = Expression.Assign(enumeratorVar, Expression.Call(qp, getEnumMethod));
-
-                var moveNextMethod = getEnumMethod.ReturnType.GetMethod(nameof(GlobalRowEnumerator.MoveNext));
-                var currentProp = getEnumMethod.ReturnType.GetProperty(nameof(GlobalRowEnumerator.Current));
-                if (moveNextMethod == null || currentProp == null)
-                    throw new NotSupportedException("枚举器缺少 MoveNext/Current 方法或属性。");
-
-                var breakLabel1 = Expression.Label("break_loop");
-
-                var loopBody1 = Expression.Block(
-                    Expression.Call(ap, invokeMethod, Expression.Property(enumeratorVar, currentProp)),
-                    Expression.Empty()
-                );
-
-                var loop1 = Expression.Loop(
-                    Expression.IfThenElse(
-                        Expression.Call(enumeratorVar, moveNextMethod),
-                        loopBody1,
-                        Expression.Break(breakLabel1)
-                    ),
-                    breakLabel1
-                );
-
-                var body1 = Expression.Block(new[] { enumeratorVar }, assignEnum, loop1);
-
-                return Expression.Lambda<Action<TQuery, TDelegate>>(body1, qp, ap).Compile();
+                var gqeType = typeof(GlobalQueryEnumerator<>).MakeGenericType(types[j]);
+                var gqeVar = Expression.Variable(gqeType, $"gqe{j + 1}");
+                variables.Add(gqeVar);
+                gqeVars[j] = gqeVar;
+                setup.Add(Expression.Assign(
+                    gqeVar,
+                    Expression.Call(coreExpr, getArchetypeEnumeratorMethod.MakeGenericMethod(types[j]), Expression.Constant(0UL))));
             }
 
-            var descriptors = CreateDescriptors(parameters, queryComponentTypes);
-            var queryParameter = Expression.Parameter(typeof(TQuery), "query");
-            var actionParameter = Expression.Parameter(typeof(TDelegate), "action");
+            var entityEnumVar = Expression.Variable(typeof(GlobalQueryEntityEnumerator), "entityEnum");
+            variables.Add(entityEnumVar);
+            setup.Add(Expression.Assign(
+                entityEnumVar,
+                Expression.Call(coreExpr, getArchetypeEntityEnumeratorMethod, Expression.Constant(0UL))));
 
-            // 使用 query.GetEnumerator() 返回的行枚举器（GlobalRowEnumerator或其泛型版本）作为单一枚举器。
-            var getEnumMethod2 = typeof(TQuery).GetMethod("GetEnumerator", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                ?? throw new NotSupportedException($"未找到方法 {typeof(TQuery)}.GetEnumerator()。");
+            var rowEnumCtorParamTypes = new Type[n + 1];
+            for (int j = 0; j < n; j++)
+                rowEnumCtorParamTypes[j] = gqeVars[j].Type;
+            rowEnumCtorParamTypes[n] = typeof(GlobalQueryEntityEnumerator);
+            var rowEnumCtor = rowEnumType.GetConstructor(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
+                rowEnumCtorParamTypes, null)
+                ?? throw new InvalidOperationException($"未找到 {rowEnumType} 的构造函数。");
 
-            var enumeratorVar2 = Expression.Variable(getEnumMethod2.ReturnType, "_enumerator2");
-            var assignEnum2 = Expression.Assign(enumeratorVar2, Expression.Call(queryParameter, getEnumMethod2));
+            var rowEnumVar = Expression.Variable(rowEnumType, "rowEnum");
+            variables.Add(rowEnumVar);
 
-            var moveNextMethod2 = getEnumMethod2.ReturnType.GetMethod("MoveNext")
-                ?? throw new NotSupportedException("枚举器缺少 MoveNext 方法。");
-            var currentProp2 = getEnumMethod2.ReturnType.GetProperty("Current")
-                ?? throw new NotSupportedException("枚举器缺少 Current 属性。");
+            var rowEnumArgs = new Expression[n + 1];
+            for (int j = 0; j < n; j++)
+                rowEnumArgs[j] = gqeVars[j];
+            rowEnumArgs[n] = entityEnumVar;
+            setup.Add(Expression.Assign(rowEnumVar, Expression.New(rowEnumCtor, rowEnumArgs)));
 
-            // 准备临时变量与表达式集合
-            var variables = new List<ParameterExpression> { enumeratorVar2 };
-            var setupExpressions = new List<Expression> { assignEnum2 };
+            var moveNextMethod = rowEnumType.GetMethod(nameof(GlobalRowEnumerator.MoveNext))
+                ?? throw new InvalidOperationException($"未找到 {rowEnumType}.MoveNext 方法。");
+            var currentProp = rowEnumType.GetProperty(nameof(GlobalRowEnumerator.Current))
+                ?? throw new InvalidOperationException($"未找到 {rowEnumType}.Current 属性。");
+
+            // 委托参数顺序与 types 一致（ResolveEntityQueryRowComponentOrder 已校验）
+            var parameters = invokeMethod.GetParameters();
+            var descriptors = new ParameterDescriptor[parameters.Length];
+            var componentPositions = new int[parameters.Length];
+            for (int i = 0; i < parameters.Length; i++)
+            {
+                descriptors[i] = ParameterDescriptor.Create(parameters[i]) with { QueryIndex = i };
+                componentPositions[i] = i;
+            }
+
+            var loop = BuildRowLoop(
+                ap, invokeMethod, rowEnumVar, moveNextMethod, currentProp,
+                descriptors, types, variables, componentPositions, Array.Empty<int>());
+
+            var body = Expression.Block(variables, Expression.Block(setup), loop);
+
+            return Expression.Lambda<Action<EntityQuery, TDelegate>>(body, qp, ap).Compile();
+        }
+
+        /// <summary>
+        /// 构建「推进行枚举器 → 按行取列 → 调用委托」的循环表达式，供主线程查询与并行作业执行器共用。
+        /// 组件参数按 <paramref name="componentParamPositions" /> 与 <paramref name="descriptors" /> 的对应顺序写入实参；<paramref name="entityParamPositions" /> 中的位置以行到 <see cref="Entity" /> 的隐式转换填充。
+        /// </summary>
+        internal static Expression BuildRowLoop(
+            ParameterExpression actionParameter,
+            MethodInfo invokeMethod,
+            ParameterExpression enumeratorVar,
+            MethodInfo moveNextMethod,
+            PropertyInfo currentProperty,
+            ParameterDescriptor[] descriptors,
+            Type[] queryComponentTypes,
+            List<ParameterExpression> variables,
+            int[] componentParamPositions,
+            int[] entityParamPositions)
+        {
             var prepareExpressions = new List<Expression>();
             var writeBackExpressions = new List<Expression>();
-            var invokeArguments = new Expression[descriptors.Length];
+            var invokeArguments = new Expression[componentParamPositions.Length + entityParamPositions.Length];
 
             // 当前行（EntityQueryRow<...>）表达式
-            var rowExpr = Expression.Property(enumeratorVar2, currentProp2);
-            var rowType = currentProp2.PropertyType;
+            var rowExpr = Expression.Property(enumeratorVar, currentProperty);
+            var rowType = currentProperty.PropertyType;
 
             for (int i = 0; i < descriptors.Length; i++)
             {
@@ -506,28 +380,29 @@ namespace ExtenderApp.ECS.Queries
                 }
 
                 Expression componentAccessExpr = ComponentExprForInvoke();
+                int paramPosition = componentParamPositions[i];
 
                 switch (desc.PassKind)
                 {
                     case PassKind.ByValue:
-                        invokeArguments[i] = componentAccessExpr;
+                        invokeArguments[paramPosition] = componentAccessExpr;
                         break;
 
                     case PassKind.In:
                         {
-                            var tempVar = Expression.Variable(desc.ComponentType, $"arg{i + 1}");
+                            var tempVar = Expression.Variable(desc.ComponentType, $"arg{paramPosition + 1}");
                             variables.Add(tempVar);
                             prepareExpressions.Add(Expression.Assign(tempVar, componentAccessExpr));
-                            invokeArguments[i] = tempVar;
+                            invokeArguments[paramPosition] = tempVar;
                             break;
                         }
 
                     case PassKind.Ref:
                         {
-                            var tempVar = Expression.Variable(desc.ComponentType, $"arg{i + 1}");
+                            var tempVar = Expression.Variable(desc.ComponentType, $"arg{paramPosition + 1}");
                             variables.Add(tempVar);
                             prepareExpressions.Add(Expression.Assign(tempVar, componentAccessExpr));
-                            invokeArguments[i] = tempVar;
+                            invokeArguments[paramPosition] = tempVar;
                             writeBackExpressions.Add(Expression.Call(
                                 WriteRefRWValueMethod.MakeGenericMethod(desc.ComponentType),
                                 refRwExpr,
@@ -540,6 +415,14 @@ namespace ExtenderApp.ECS.Queries
                 }
             }
 
+            // 实体参数：行到 Entity 的隐式转换
+            if (entityParamPositions.Length > 0)
+            {
+                var rowToEntity = FindUniqueRowImplicitOrThrow(rowType, typeof(Entity));
+                foreach (int position in entityParamPositions)
+                    invokeArguments[position] = Expression.Call(rowToEntity, rowExpr);
+            }
+
             // 组装循环体
             var breakLabel3 = Expression.Label("break_loop");
             var loopBodyExpressions = new List<Expression>();
@@ -547,94 +430,21 @@ namespace ExtenderApp.ECS.Queries
             loopBodyExpressions.Add(Expression.Call(actionParameter, invokeMethod, invokeArguments));
             loopBodyExpressions.AddRange(writeBackExpressions);
 
-            var loop = Expression.Loop(
+            return Expression.Loop(
                 Expression.IfThenElse(
-                    Expression.Call(enumeratorVar2, moveNextMethod2),
+                    Expression.Call(enumeratorVar, moveNextMethod),
                     Expression.Block(loopBodyExpressions),
                     Expression.Break(breakLabel3)
                 ),
                 breakLabel3);
-
-            var body = Expression.Block(variables, setupExpressions.Concat(new[] { loop }));
-
-            return Expression.Lambda<Action<TQuery, TDelegate>>(body, queryParameter, actionParameter).Compile();
-        }
-
-        /// <summary>
-        /// 将委托参数解析为内部参数描述，并映射到当前查询中的组件索引。
-        /// </summary>
-        private static ParameterDescriptor[] CreateDescriptors(ParameterInfo[] parameters, Type[] queryComponentTypes)
-        {
-            var descriptors = new ParameterDescriptor[parameters.Length];
-            HashSet<int> mappedIndices = new();
-
-            for (int i = 0; i < parameters.Length; i++)
-            {
-                var descriptor = ParameterDescriptor.Create(parameters[i]);
-                int index = Array.FindIndex(queryComponentTypes, type => type == descriptor.ComponentType);
-                if (index < 0)
-                    throw new NotSupportedException($"委托参数 {parameters[i].Name} 的组件类型 {descriptor.ComponentType} 不在当前查询中。");
-
-                if (!mappedIndices.Add(index))
-                    throw new NotSupportedException($"委托参数中重复映射了查询中的组件类型 {descriptor.ComponentType}。");
-
-                descriptors[i] = descriptor with { QueryIndex = index };
-            }
-
-            return descriptors;
-        }
-
-        /// <summary>
-        /// 根据参数描述选择当前查询类型上对应的枚举器方法。 改动：统一使用可写枚举器（RefRW），当参数为 RefRO 时在表达式中做转换以避免额外的枚举器方法。
-        /// </summary>
-        private static MethodInfo GetEnumeratorMethod(Type queryType, ParameterDescriptor descriptor)
-        {
-            // 统一使用 EntityQuery 上的泛型方法 GetRefRWsFor<T1>()，避免为不同组件位次暴露 GetRefRWsForT1..T5。
-            var genericMethod = queryType.GetMethod(
-                "GetRefRWsFor",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-
-            if (genericMethod == null)
-                throw new NotSupportedException($"未找到方法 {queryType.FullName}.GetRefRWsFor<T1>()。");
-
-            if (!genericMethod.IsGenericMethodDefinition)
-                throw new NotSupportedException($"方法 {queryType.FullName}.GetRefRWsFor 必须是泛型方法定义。");
-
-            return genericMethod.MakeGenericMethod(descriptor.ComponentType);
-        }
-
-        private static Expression GetComponentValueExpression(Expression currentExpression, Type componentType)
-        {
-            if (currentExpression.Type == componentType)
-                return currentExpression;
-
-            if (currentExpression.Type.IsGenericType)
-            {
-                var genericTypeDefinition = currentExpression.Type.GetGenericTypeDefinition();
-                if (genericTypeDefinition == typeof(RefRO<>))
-                {
-                    return Expression.Call(
-                        ReadRefROValueMethod.MakeGenericMethod(componentType),
-                        currentExpression);
-                }
-
-                if (genericTypeDefinition == typeof(RefRW<>))
-                {
-                    return Expression.Call(
-                        ReadRefRWValueMethod.MakeGenericMethod(componentType),
-                        currentExpression);
-                }
-            }
-
-            return Expression.Convert(currentExpression, componentType);
         }
 
         /// <summary>
         /// 委托参数描述。 记录组件类型、访问方式以及其在查询中的列索引。
         /// </summary>
-        private readonly record struct ParameterDescriptor(Type ComponentType, AccessorKind AccessorKind, PassKind PassKind, int QueryIndex)
+        internal readonly record struct ParameterDescriptor(Type ComponentType, AccessorKind AccessorKind, PassKind PassKind, int QueryIndex)
         {
-            public static ParameterDescriptor Create(ParameterInfo parameter)
+            internal static ParameterDescriptor Create(ParameterInfo parameter)
             {
                 var parameterType = parameter.ParameterType;
                 if (parameterType.IsByRef)
@@ -674,7 +484,7 @@ namespace ExtenderApp.ECS.Queries
         /// <summary>
         /// 访问器种类。
         /// </summary>
-        private enum AccessorKind : byte
+        internal enum AccessorKind : byte
         {
             Value,
             RefRO,
@@ -684,7 +494,7 @@ namespace ExtenderApp.ECS.Queries
         /// <summary>
         /// 跳过、按值传递或按引用传递。
         /// </summary>
-        private enum PassKind : byte
+        internal enum PassKind : byte
         {
             ByValue,
             In,

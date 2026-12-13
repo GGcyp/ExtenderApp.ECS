@@ -64,30 +64,22 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>并行作业：把每个实体的 TestPosition.X 加 1；休眠放大竞态窗口。</summary>
-    private struct IncrementXJob : IParallelSystem<TestPosition>
+    private struct IncrementXJob : IParallelSystem
     {
-        public void OnUpdate(JobEntityQuery<TestPosition> queryResult, ref SystemUpdateContext updateContext)
+        public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
             Thread.Sleep(20);
-            foreach (var row in queryResult)
-            {
-                row.Deconstruct(out RefRW<TestPosition> position);
-                position.Value.X += 1f;
-            }
+            queryResult.ForEach((ref TestPosition position) => position.X += 1f);
         }
     }
 
     /// <summary>并行作业：把每个实体的 TestPosition.Y 加 1。</summary>
-    private struct IncrementYJob : IParallelSystem<TestPosition>
+    private struct IncrementYJob : IParallelSystem
     {
-        public void OnUpdate(JobEntityQuery<TestPosition> queryResult, ref SystemUpdateContext updateContext)
+        public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
             Thread.Sleep(20);
-            foreach (var row in queryResult)
-            {
-                row.Deconstruct(out RefRW<TestPosition> position);
-                position.Value.Y += 1f;
-            }
+            queryResult.ForEach((ref TestPosition position) => position.Y += 1f);
         }
     }
 
@@ -104,7 +96,7 @@ public sealed class WorldSystemBarrierTests
 
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, TestPosition, PhysicsBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob, PhysicsBarrier>();
         }
 
         public void OnStop()
@@ -129,8 +121,8 @@ public sealed class WorldSystemBarrierTests
 
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, TestPosition, PhysicsBarrier>();
-            updateContext.AddParallelSystem<IncrementYJob, TestPosition, AudioBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob, PhysicsBarrier>();
+            updateContext.AddParallelSystem<IncrementYJob, AudioBarrier>();
         }
 
         public void OnStop()
@@ -212,7 +204,7 @@ public sealed class WorldSystemBarrierTests
 
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, TestPosition, StageOneBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob, StageOneBarrier>();
         }
 
         public void OnStop()
@@ -242,7 +234,7 @@ public sealed class WorldSystemBarrierTests
         {
             Runs++;
             ObservedMinX = QueryMinXY(ref updateContext).MinX;
-            updateContext.AddParallelSystem<IncrementXJob, TestPosition, StageTwoBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob, StageTwoBarrier>();
         }
 
         public void OnStop()
@@ -272,7 +264,7 @@ public sealed class WorldSystemBarrierTests
         {
             Runs++;
             ObservedMinX = QueryMinXY(ref updateContext).MinX;
-            updateContext.AddParallelSystem<IncrementYJob, TestPosition, StageThreeBarrier>();
+            updateContext.AddParallelSystem<IncrementYJob, StageThreeBarrier>();
         }
 
         public void OnStop()
@@ -302,7 +294,7 @@ public sealed class WorldSystemBarrierTests
         {
             Runs++;
             ObservedMinY = QueryMinXY(ref updateContext).MinY;
-            updateContext.AddParallelSystem<IncrementYJob, TestPosition, StageFourBarrier>();
+            updateContext.AddParallelSystem<IncrementYJob, StageFourBarrier>();
         }
 
         public void OnStop()
@@ -345,30 +337,22 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>上界测试：慢作业（sleep 300ms），把 X 加 1。</summary>
-    private struct SlowJob : IParallelSystem<TestPosition>
+    private struct SlowJob : IParallelSystem
     {
-        public void OnUpdate(JobEntityQuery<TestPosition> queryResult, ref SystemUpdateContext updateContext)
+        public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
             Thread.Sleep(300);
-            foreach (var row in queryResult)
-            {
-                row.Deconstruct(out RefRW<TestPosition> position);
-                position.Value.X += 1f;
-            }
+            queryResult.ForEach((ref TestPosition position) => position.X += 1f);
         }
     }
 
     /// <summary>上界测试：快作业（sleep 20ms），把 Y 加 1。</summary>
-    private struct FastJob : IParallelSystem<TestPosition>
+    private struct FastJob : IParallelSystem
     {
-        public void OnUpdate(JobEntityQuery<TestPosition> queryResult, ref SystemUpdateContext updateContext)
+        public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
             Thread.Sleep(20);
-            foreach (var row in queryResult)
-            {
-                row.Deconstruct(out RefRW<TestPosition> position);
-                position.Value.Y += 1f;
-            }
+            queryResult.ForEach((ref TestPosition position) => position.Y += 1f);
         }
     }
 
@@ -385,9 +369,9 @@ public sealed class WorldSystemBarrierTests
 
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<SlowJob, TestPosition, SlowBarrier>();
+            updateContext.AddParallelSystem<SlowJob, SlowBarrier>();
             FastDependentReadSystem.SubmitTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-            updateContext.AddParallelSystem<FastJob, TestPosition, FastBarrier>();
+            updateContext.AddParallelSystem<FastJob, FastBarrier>();
         }
 
         public void OnStop()

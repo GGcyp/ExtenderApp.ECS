@@ -11,6 +11,49 @@ namespace ECSTest;
 /// </summary>
 public sealed class WorldQueryTwoComponentTests
 {
+    /// <summary>委托遍历签名：按引用传递两个组件。</summary>
+    private delegate void TwoComponentQuery(ref TestPosition position, ref TestVelocity velocity);
+
+    [Fact]
+    public void Query_Delegate_UpdatesComponentsViaRef()
+    {
+        using var world = new World();
+        world.CreateEntity(
+            new TestPosition { X = 1, Y = 2 },
+            new TestVelocity { Dx = 10, Dy = 20 });
+
+        world.Query<TestPosition, TestVelocity>().Query<TwoComponentQuery>((ref TestPosition p, ref TestVelocity v) =>
+        {
+            p.X += 100;
+            v.Dx += 1;
+        });
+
+        float sumX = 0f;
+        float sumDx = 0f;
+        foreach (EntityQueryRow<TestPosition, TestVelocity> row in world.Query<TestPosition, TestVelocity>())
+        {
+            row.Deconstruct(out RefRW<TestPosition> p, out RefRW<TestVelocity> v);
+            sumX += p.Value.X;
+            sumDx += v.Value.Dx;
+        }
+
+        Assert.Equal(101f, sumX);
+        Assert.Equal(11f, sumDx);
+    }
+
+    [Fact]
+    public void Query_EntityOnlyDelegate_VisitsAllEntities()
+    {
+        using var world = new World();
+        world.CreateEntity(new TestPosition());
+        world.CreateEntity(new TestPosition());
+
+        int count = 0;
+        world.QueryBuilder().Build().Query<Action<Entity>>(e => count++);
+
+        Assert.Equal(2, count);
+    }
+
     [Fact]
     public void Query_TwoComponents_CountAndMutation()
     {
@@ -60,9 +103,11 @@ public sealed class WorldQueryTwoComponentTests
             new TestVelocity { Dx = 10, Dy = 20 },
             new TestHealth { Value = 100 });
 
-        var q = world.With<TestPosition, TestVelocity>()
-                                                    .WithNone<TestHealth>()
-                                                    .Build();
+        var q = world.QueryBuilder()
+            .WithAll<TestPosition>()
+            .WithAll<TestVelocity>()
+            .WithNone<TestHealth>()
+            .Build<TestPosition, TestVelocity>();
         Assert.Equal(2, q.Count);
 
         foreach (EntityQueryRow<TestPosition, TestVelocity> row in q)
