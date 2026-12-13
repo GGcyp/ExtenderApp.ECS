@@ -43,6 +43,11 @@ namespace ExtenderApp.ECS.Entities
         private EntitySegment? _cachedSegment;
 
         /// <summary>
+        /// 段扫描提示：最近一次找到空槽位的段下标（环绕扫描），避免每次创建都从首段线性查找。
+        /// </summary>
+        private int _segmentScanHint;
+
+        /// <summary>
         /// 当前存活实体总数。
         /// </summary>
         private int _aliveEntityCount;
@@ -53,12 +58,24 @@ namespace ExtenderApp.ECS.Entities
         private readonly EntityDestroyListenerManager _destroyListenerManager;
 
         /// <summary>
+        /// 所属 World 的创建线程 Id（公开 API 的主线程校验依据）。
+        /// </summary>
+        internal int OwnerThreadId { get; }
+
+        /// <summary>
+        /// 关系目标索引：按 (关系类型, 目标实体) 维护子实体集合，供 GetChildren / GetEntitiesWithRelation 快速查询。
+        /// </summary>
+        internal RelationTargetIndex RelationIndex { get; }
+
+        /// <summary>
         /// 初始化新的 EntityManager 实例并添加首段。
         /// </summary>
         /// <param name="destroyListenerManager">实体销毁监听管理器（由所属 World 创建并注入）。</param>
-        public EntityManager(EntityDestroyListenerManager destroyListenerManager)
+        public EntityManager(EntityDestroyListenerManager destroyListenerManager, int ownerThreadId)
         {
             _destroyListenerManager = destroyListenerManager;
+            OwnerThreadId = ownerThreadId;
+            RelationIndex = new();
 
             // 初始化首段
             var first = new EntitySegment(1, DefaultSegmentSize);
@@ -90,11 +107,22 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity(Archetype? archetype, out int archetypeIndex)
         {
-            // 遍历所有段，从头开始寻找可用槽位（因为 Id 可回收，首段可能有空位）
-            foreach (var seg in _segments.Values)
+            // 从提示下标开始环绕扫描寻找可用槽位（Id 可回收，任意段都可能有空位）
+            int count = _segments.Count;
+            var values = _segments.Values;
+            if (_segmentScanHint >= count)
+                _segmentScanHint = count - 1;
+
+            for (int offset = 0; offset < count; offset++)
             {
+                int idx = _segmentScanHint + offset;
+                if (idx >= count)
+                    idx -= count;
+
+                var seg = values[idx];
                 if (seg.TryRentEntityInfoIndex(out var localIndex))
                 {
+                    _segmentScanHint = idx;
                     ref var info = ref seg.GetEntityInfo(localIndex);
                     InitializeEntityInfo(ref info, seg.StartIndex + localIndex, archetype, out archetypeIndex);
                     return info;
@@ -102,11 +130,12 @@ namespace ExtenderApp.ECS.Entities
             }
 
             // 若所有段都满，则在末尾追加新段并分配
-            EntitySegment last = _segments.Values[_segments.Count - 1];
+            EntitySegment last = values[count - 1];
             EntitySegment newSeg = _cachedSegment ?? new(0, DefaultSegmentSize);
             _cachedSegment = null;
             newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
             _segments.Add(newSeg.StartIndex, newSeg);
+            _segmentScanHint = _segments.Count - 1;
 
             newSeg.TryRentEntityInfoIndex(out var newLocalIndex);
             ref var info2 = ref newSeg.GetEntityInfo(newLocalIndex);
@@ -395,7 +424,19 @@ namespace ExtenderApp.ECS.Entities
             int archetypeIndex = info.ArchetypeIndex;
 
             if (archetype != null)
+            {
+                // 先于监听回调从关系索引移除本实体（此时行未被动过，读取目标可靠）
+                foreach (var relationType in archetype.RelationTypes)
+                {
+                    if (archetype.TryGetRelationTarget(relationType, archetypeIndex, out var relationTarget) &&
+                        !relationTarget.IsEmpty)
+                    {
+                        RelationIndex.RemoveChild(relationType.TypeIndex, relationTarget, entity);
+                    }
+                }
+
                 _destroyListenerManager.NotifyDestroyed(archetype, archetypeIndex);
+            }
 
             if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var removedArchetypeIndex))
             {
@@ -407,19 +448,22 @@ namespace ExtenderApp.ECS.Entities
         }
 
         /// <summary>
-        /// 删除当前所有实体均已销毁的段（非首段），并将其缓存以供未来重用。 仅当段完全空闲时才会被移除并缓存，部分空闲的段会保留以供后续分配使用。
+        /// 从尾部回收连续的空闲段（非首段）并将其缓存以供未来重用。 遇到非空段即停止：中部残留的空闲段不影响正确性，保留待后续分配使用。
         /// </summary>
         private void RemoveEmptySegment()
         {
             for (var i = _segments.Count - 1; i >= 1; i--)
             {
                 if (_segments.Values[i].AliveCount != 0)
-                    continue;
+                    break;
 
                 var segment = _segments.Values[i];
                 _segments.Remove(segment.StartIndex);
                 _cachedSegment = segment;
             }
+
+            if (_segmentScanHint >= _segments.Count)
+                _segmentScanHint = _segments.Count - 1;
         }
 
         #endregion Destroy
@@ -609,26 +653,26 @@ namespace ExtenderApp.ECS.Entities
             private readonly EntityManager _manager;
 
             /// <summary>
-            /// 当前正在遍历的实体段引用。
+            /// 当前遍历的实体段引用。
             /// </summary>
             private EntitySegment? _currentSegment;
 
             /// <summary>
-            /// 当前遍历段内的局部索引（用于 TryGetNextAliveEntity 传入/返回位置）。
+            /// 当前遍历段在段列表中的下标。
             /// </summary>
-            private int _localIndex;
+            private int _segmentIndex;
 
             /// <summary>
-            /// 枚举器锁定标志（目前保留以便未来扩展）。
+            /// 当前遍历段内的局部索引。
             /// </summary>
-            private bool _lockTaken;
+            private int _localIndex;
 
             internal AliveEntityEnumerator(EntityManager manager)
             {
                 _manager = manager;
-                _currentSegment = manager._segments.Values[0];
+                _currentSegment = null;
+                _segmentIndex = 0;
                 _localIndex = -1;
-                _lockTaken = false;
                 Current = EntityInfo.Empty;
             }
 
@@ -645,24 +689,27 @@ namespace ExtenderApp.ECS.Entities
             /// <returns>存在下一个实体信息返回 true；否则返回 false。</returns>
             public bool MoveNext()
             {
-                while (_currentSegment is not null)
+                while (true)
                 {
-                    if (_currentSegment.TryGetNextAliveEntity(ref _localIndex, out var entityInfo))
+                    if (_currentSegment != null &&
+                        _currentSegment.TryGetNextAliveEntity(ref _localIndex, out var entityInfo))
                     {
                         Current = entityInfo;
                         return true;
                     }
 
-                    // 移动到下一段并重置局部索引
+                    // 推进到下一段并重置局部索引（按下标访问，避免跨段时的列表复制分配）
                     var segList = _manager._segments.Values;
-                    int idx = Array.IndexOf(segList.ToArray(), _currentSegment);
-                    idx++;
-                    _currentSegment = idx < segList.Count ? segList[idx] : null;
+                    if (_segmentIndex >= segList.Count)
+                    {
+                        Current = EntityInfo.Empty;
+                        return false;
+                    }
+
+                    _currentSegment = segList[_segmentIndex];
+                    _segmentIndex++;
                     _localIndex = -1;
                 }
-
-                Current = EntityInfo.Empty;
-                return false;
             }
 
             /// <summary>
@@ -670,17 +717,17 @@ namespace ExtenderApp.ECS.Entities
             /// </summary>
             public void Reset()
             {
-                _currentSegment = _manager._segments.Values[0];
+                _currentSegment = null;
+                _segmentIndex = 0;
                 _localIndex = -1;
                 Current = EntityInfo.Empty;
             }
 
             /// <summary>
-            /// 释放枚举器占用的锁（若有）。
+            /// 释放枚举器（无操作，存在以满足接口）。
             /// </summary>
             public void Dispose()
             {
-                _lockTaken = false;
             }
         }
 
@@ -790,6 +837,7 @@ namespace ExtenderApp.ECS.Entities
                 archetypeIndex = info.ArchetypeIndex;
                 info.Archetype = default!;
                 info.Version++;
+                info.Id = 0;
                 _freeStack.Push(localIndex);
                 return true;
             }

@@ -61,7 +61,8 @@ namespace ExtenderApp.ECS.Entities
         }
 
         /// <summary>
-        /// 派发销毁通知：实体行移除之前调用，单次遍历条目，掩码命中的条目读取组件当前值并立即回调。 不保存快照；回调发生在移除之前，因此回调内销毁其它实体安全（嵌套派发读各自的行）， 但回调内销毁同一实体会导致递归回调，属未定义行为。 回调抛异常直接上抛，本次事件剩余监听器不再调用。
+        /// 派发销毁通知：实体行移除之前调用。 第一阶段对全部命中条目捕获组件当前值（回调期间行可能被嵌套销毁的尾交换移动，先捕获保证各监听器都拿到本实体的销毁前值），
+        /// 第二阶段统一回调。 回调内销毁其它实体安全（嵌套派发各自捕获，LIFO 栈保证重入序）；回调内销毁同一实体会导致递归回调，属未定义行为。 回调抛异常直接上抛，本次事件剩余监听器不再调用。
         /// </summary>
         /// <param name="archetype">实体销毁前所属的原型。</param>
         /// <param name="archetypeIndex">实体在原型的行索引。</param>
@@ -70,11 +71,18 @@ namespace ExtenderApp.ECS.Entities
             if (_listenedMask.IsEmpty || archetype.ComponentMask.None(_listenedMask))
                 return;
 
+            // 第一阶段：行未被回调改动时捕获全部命中条目的组件值
             for (int i = 0; i < _entries.Count; i++)
             {
                 var entry = _entries[i];
                 if (archetype.ComponentMask.On(entry.ComponentType))
-                    entry.Invoke(archetype, archetypeIndex);
+                    entry.TryCapture(archetype, archetypeIndex);
+            }
+
+            // 第二阶段：统一回调（嵌套销毁按 LIFO 栈各自取值）
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                _entries[i].InvokeIfCaptured();
             }
         }
 
@@ -98,11 +106,16 @@ namespace ExtenderApp.ECS.Entities
             public abstract ComponentType ComponentType { get; }
 
             /// <summary>
-            /// 读取实体当前组件值并立即回调监听器。 读取失败（理论不应发生）静默跳过、不抛异常。
+            /// 读取实体当前组件值并压入捕获栈。 读取失败（理论不应发生）静默跳过、不抛异常。
             /// </summary>
             /// <param name="archetype">实体销毁前所属的原型。</param>
             /// <param name="archetypeIndex">实体在原型的行索引。</param>
-            public abstract void Invoke(Archetype archetype, int archetypeIndex);
+            public abstract bool TryCapture(Archetype archetype, int archetypeIndex);
+
+            /// <summary>
+            /// 若捕获栈非空则弹出最近捕获值并回调监听器。
+            /// </summary>
+            public abstract void InvokeIfCaptured();
         }
 
         /// <summary>
@@ -121,6 +134,11 @@ namespace ExtenderApp.ECS.Entities
             private readonly TListener _listener;
 
             /// <summary>
+            /// 捕获值栈：嵌套销毁重入时按 LIFO 保证取值顺序与派发嵌套一致。
+            /// </summary>
+            private readonly Stack<TComponent> _captured = new();
+
+            /// <summary>
             /// 使用指定监听器实例初始化条目。
             /// </summary>
             /// <param name="listener">要持有的监听器实例。</param>
@@ -129,12 +147,24 @@ namespace ExtenderApp.ECS.Entities
             /// <inheritdoc cref="ListenerEntry.ComponentType" />
             public override ComponentType ComponentType => s_componentType;
 
-            /// <inheritdoc cref="ListenerEntry.Invoke" />
-            public override void Invoke(Archetype archetype, int archetypeIndex)
+            /// <inheritdoc cref="ListenerEntry.TryCapture" />
+            public override bool TryCapture(Archetype archetype, int archetypeIndex)
             {
                 // 登记时掩码已确认含该组件类型；读取失败属框架内部不一致，静默跳过、不抛异常
                 if (archetype.TryGetComponent<TComponent>(archetypeIndex, out var component))
-                    _listener.OnEntityDestroyed(component);
+                {
+                    _captured.Push(component);
+                    return true;
+                }
+
+                return false;
+            }
+
+            /// <inheritdoc cref="ListenerEntry.InvokeIfCaptured" />
+            public override void InvokeIfCaptured()
+            {
+                if (_captured.Count > 0)
+                    _listener.OnEntityDestroyed(_captured.Pop());
             }
         }
     }

@@ -386,7 +386,6 @@ namespace ExtenderApp.ECS
         public bool TryGetEncodedPosition(in ComponentMask mask, scoped Span<int> positions)
         {
             int i = 0;
-            int position = 0;
             foreach (var componentType in mask)
             {
                 if (positions.Length <= i)
@@ -402,7 +401,11 @@ namespace ExtenderApp.ECS
                 if ((GetMaskUlongRef(ulongIndex) & maskBit) == 0)
                     continue;
 
-                // 加上目标段中目标位之前的 1 的数量
+                // 编码位置 = 目标段之前所有段的 1 的数量 + 目标段中目标位之前的 1 的数量
+                int position = 0;
+                for (int s = 0; s < ulongIndex; s++)
+                    position += BitOperations.PopCount(GetMaskUlongRef(s));
+
                 position += BitCountBefore(GetMaskUlongRef(ulongIndex), bitOffset);
 
                 positions[i] = position;

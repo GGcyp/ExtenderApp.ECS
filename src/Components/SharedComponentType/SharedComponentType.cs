@@ -3,32 +3,32 @@ using static ExtenderApp.ECS.Components.SharedComponentRegistry;
 namespace ExtenderApp.ECS.Components
 {
     /// <summary>
-    /// ¹²Ïí×é¼þÀàÐÍµÄÇáÁ¿±êÊ¶£¨¹©¿ò¼ÜÄÚ²¿Ê¹ÓÃ£©¡£
-    /// ±íÊ¾Õë¶ÔÒýÓÃÀàÐÍ£¨class£©µÄÈ«¾Ö¹²ÏíÊý¾Ý»òµ¥ÀýµÄÀàÐÍÔªÐÅÏ¢£¬ÓïÒåÉÏÀàËÆÓÚ <see cref="ComponentType"/>£¬
-    /// µ«×¨ÃÅÓÃÓÚÍÐ¹ÜÒýÓÃÀàÐÍµÄ¹²Ïí×é¼þ¡£¸Ã½á¹¹Ìå°üº¬¶Ô×¢²á±í»º´æÌõÄ¿µÄÒýÓÃÓë·ÖÅäµÄÀàÐÍË÷Òý£¬
-    /// ¿ÉÓÃÓÚ¿ìËÙ±È½Ï¡¢¹þÏ£Óëµ÷ÊÔÏÔÊ¾¡£
+    /// å…±äº«ç»„ä»¶ç±»åž‹çš„è½»é‡æ ‡è¯†ï¼ˆä¾›æ¡†æž¶å†…éƒ¨ä½¿ç”¨ï¼‰ã€‚
+    /// è¡¨ç¤ºé’ˆå¯¹å¼•ç”¨ç±»åž‹ï¼ˆclassï¼‰çš„å…¨å±€å…±äº«æ•°æ®æˆ–å•ä¾‹çš„ç±»åž‹å…ƒä¿¡æ¯ï¼Œè¯­ä¹‰ä¸Šç±»ä¼¼äºŽ <see cref="ComponentType"/>ï¼Œ
+    /// ä½†ä¸“é—¨ç”¨äºŽæ‰˜ç®¡å¼•ç”¨ç±»åž‹çš„å…±äº«ç»„ä»¶ã€‚è¯¥ç»“æž„ä½“åŒ…å«å¯¹æ³¨å†Œè¡¨ç¼“å­˜æ¡ç›®çš„å¼•ç”¨ä¸Žåˆ†é…çš„ç±»åž‹ç´¢å¼•ï¼Œ
+    /// å¯ç”¨äºŽå¿«é€Ÿæ¯”è¾ƒã€å“ˆå¸Œä¸Žè°ƒè¯•æ˜¾ç¤ºã€‚
     /// </summary>
     internal readonly struct SharedComponentType : IEquatable<SharedComponentType>
     {
         /// <summary>
-        /// ¶ÔÓ¦µÄ»º´æÔªÊý¾Ý£¨ÓÉ <see cref="SharedComponentRegistry"/> ¹ÜÀí£©£¬ÓÃÓÚ»ñÈ¡ÀàÐÍÃûµÈÐÅÏ¢¡£
+        /// å¯¹åº”çš„ç¼“å­˜å…ƒæ•°æ®ï¼ˆç”± <see cref="SharedComponentRegistry"/> ç®¡ç†ï¼‰ï¼Œç”¨äºŽèŽ·å–ç±»åž‹åç­‰ä¿¡æ¯ã€‚
         /// </summary>
         private readonly SharedTypeCache _cache;
 
         /// <summary>
-        /// ¹²ÏíÀàÐÍµÄË÷Òý£¨´Ó 1 ¿ªÊ¼·ÖÅä£©¡£0 ±íÊ¾ÎÞÐ§»òÎ´ÉèÖÃ¡£
+        /// å…±äº«ç±»åž‹çš„ç´¢å¼•ï¼ˆä»Ž 1 å¼€å§‹åˆ†é…ï¼‰ã€‚0 è¡¨ç¤ºæ— æ•ˆæˆ–æœªè®¾ç½®ã€‚
         /// </summary>
         internal readonly ushort TypeIndex;
 
         /// <summary>
-        /// »ñÈ¡¹²Ïí×é¼þÀàÐÍµÄÊµ¼Ê System.Type ÊµÀý£¨Í¨¹ý»º´æ·ÃÎÊ£©¡£¸ÃÊôÐÔ½ö¹©¿ò¼ÜÄÚ²¿Ê¹ÓÃ£¬Íâ²¿´úÂë²»Ó¦Ö±½ÓÒÀÀµÓÚËü¡£
+        /// èŽ·å–å…±äº«ç»„ä»¶ç±»åž‹çš„å®žé™… System.Type å®žä¾‹ï¼ˆé€šè¿‡ç¼“å­˜è®¿é—®ï¼‰ã€‚è¯¥å±žæ€§ä»…ä¾›æ¡†æž¶å†…éƒ¨ä½¿ç”¨ï¼Œå¤–éƒ¨ä»£ç ä¸åº”ç›´æŽ¥ä¾èµ–äºŽå®ƒã€‚
         /// </summary>
         internal Type TypeInstance => _cache.TypeInstance;
 
         /// <summary>
-        /// Ê¹ÓÃ×¢²á±í»º´æÌõÄ¿¹¹Ôì SharedComponentType£¨ÄÚ²¿×¢²á±íµ÷ÓÃ£©¡£
+        /// ä½¿ç”¨æ³¨å†Œè¡¨ç¼“å­˜æ¡ç›®æž„é€  SharedComponentTypeï¼ˆå†…éƒ¨æ³¨å†Œè¡¨è°ƒç”¨ï¼‰ã€‚
         /// </summary>
-        /// <param name="cache">À´×Ô <see cref="SharedComponentRegistry"/> µÄ»º´æÊµÀý¡£</param>
+        /// <param name="cache">æ¥è‡ª <see cref="SharedComponentRegistry"/> çš„ç¼“å­˜å®žä¾‹ã€‚</param>
         public SharedComponentType(SharedTypeCache cache)
         {
             _cache = cache;
@@ -36,30 +36,30 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// »ùÓÚÀàÐÍË÷Òý±È½ÏÊÇ·ñÏàµÈ£¨¸ßÐ§£©¡£
+        /// åŸºäºŽç±»åž‹ç´¢å¼•æ¯”è¾ƒæ˜¯å¦ç›¸ç­‰ï¼ˆé«˜æ•ˆï¼‰ã€‚
         /// </summary>
         public bool Equals(SharedComponentType other) => TypeIndex == other.TypeIndex;
 
         /// <summary>
-        /// ¶ÔÏóµÈ¼ÛÅÐ¶Ï¡£
+        /// å¯¹è±¡ç­‰ä»·åˆ¤æ–­ã€‚
         /// </summary>
         public override bool Equals(object? obj) => obj is SharedComponentType other && Equals(other);
 
         /// <summary>
-        /// ·µ»ØÓÃÓÚ×Öµä/¼¯ºÏµÄ¹þÏ£Âë£¨»ùÓÚ TypeIndex£©¡£
+        /// è¿”å›žç”¨äºŽå­—å…¸/é›†åˆçš„å“ˆå¸Œç ï¼ˆåŸºäºŽ TypeIndexï¼‰ã€‚
         /// </summary>
         public override int GetHashCode() => TypeIndex;
 
         /// <summary>
-        /// ·µ»ØÀàÐÍÃû³ÆµÄ×Ö·û´®±íÊ¾£¬±ãÓÚµ÷ÊÔÊä³ö¡£
+        /// è¿”å›žç±»åž‹åç§°çš„å­—ç¬¦ä¸²è¡¨ç¤ºï¼Œä¾¿äºŽè°ƒè¯•è¾“å‡ºã€‚
         /// </summary>
         public override string ToString() => _cache.Name;
 
         /// <summary>
-        /// »ñÈ¡»ò´´½¨Ö¸¶¨ÒýÓÃÀàÐÍ¶ÔÓ¦µÄ¹²Ïí×é¼þÀàÐÍ±êÊ¶¡£
-        /// ÓÃ·¨Ê¾Àý£º<c>var t = SharedComponentType.Create&lt;MySingleton&gt;();</c>
+        /// èŽ·å–æˆ–åˆ›å»ºæŒ‡å®šå¼•ç”¨ç±»åž‹å¯¹åº”çš„å…±äº«ç»„ä»¶ç±»åž‹æ ‡è¯†ã€‚
+        /// ç”¨æ³•ç¤ºä¾‹ï¼š<c>var t = SharedComponentType.Create&lt;MySingleton&gt;();</c>
         /// </summary>
-        /// <typeparam name="T">ÒýÓÃÀàÐÍ£¨class£©¡£</typeparam>
+        /// <typeparam name="T">å¼•ç”¨ç±»åž‹ï¼ˆclassï¼‰ã€‚</typeparam>
         public static SharedComponentType Create<T>() => GetOrCreate<T>();
     }
 }

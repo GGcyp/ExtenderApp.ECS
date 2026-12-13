@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Queries;
+using ExtenderApp.ECS.Queries;
 
 namespace ExtenderApp.ECS.Accessors
 {
@@ -8,6 +8,7 @@ namespace ExtenderApp.ECS.Accessors
     internal struct ArchetypeEntityAccessorEnumerator
     {
         private ArchetypeSegment? nextSegment;
+        private readonly ulong _version;
 
         /// <summary>
         /// 当前定位到的段级实体访问器（在 MoveNext 返回 true 后有效）。
@@ -20,6 +21,16 @@ namespace ExtenderApp.ECS.Accessors
         internal ArchetypeEntityAccessorEnumerator(ArchetypeSegment? nextSegment)
         {
             this.nextSegment = nextSegment;
+            _version = 0;
+        }
+
+        /// <summary>
+        /// 使用指定的 Archetype 链表头与跳过版本初始化枚举器。
+        /// </summary>
+        internal ArchetypeEntityAccessorEnumerator(ArchetypeSegment? nextSegment, ulong version)
+        {
+            this.nextSegment = nextSegment;
+            _version = version;
         }
 
         /// <summary>
@@ -30,7 +41,7 @@ namespace ExtenderApp.ECS.Accessors
             if (nextSegment == null)
                 return false;
 
-            Current = new(nextSegment.Archetype);
+            Current = new(nextSegment.Archetype, _version);
             nextSegment = nextSegment.Next;
             return true;
         }

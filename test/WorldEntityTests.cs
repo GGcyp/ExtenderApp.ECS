@@ -95,7 +95,7 @@ public sealed class WorldEntityTests
     public void CreateEntity_EmptyMask_Throws()
     {
         using var world = new World();
-        Assert.Throws<ArgumentNullException>(() => world.CreateEntity(ComponentMask.Empty));
+        Assert.Throws<ArgumentException>(() => world.CreateEntity(ComponentMask.Empty));
     }
 
     [Fact]

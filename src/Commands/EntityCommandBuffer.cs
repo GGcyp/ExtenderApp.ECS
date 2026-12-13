@@ -73,7 +73,7 @@ namespace ExtenderApp.ECS.Commands
         /// <summary>
         /// 写入添加组件命令并包含组件数据（按值序列化）。
         /// </summary>
-        public void AddComponent<T>(Entity entity, T component) where T : struct
+        public void AddComponent<T>(Entity entity, T component) where T : unmanaged
         {
             if (entity.IsEmpty)
                 return;
@@ -85,7 +85,7 @@ namespace ExtenderApp.ECS.Commands
         /// <summary>
         /// 写入设置组件命令并包含组件数据（按值序列化）。
         /// </summary>
-        public void SetComponent<T>(Entity entity, T component) where T : struct
+        public void SetComponent<T>(Entity entity, T component) where T : unmanaged
         {
             if (entity.IsEmpty)
                 return;
@@ -268,25 +268,27 @@ namespace ExtenderApp.ECS.Commands
             int entitySize = Unsafe.SizeOf<Entity>();
             int dataLength = Marshal.SizeOf<ComponentMask>();
             ushort dataLenByte = (ushort)dataLength;
-            int required = headSize + entitySize + 2 + dataLength; // head + entity + typeIndex + data
+            int required = headSize + entitySize + dataLength; // head + entity + mask
 
             var seg = _storage.GetBufferChunk(required, out int offset);
             var span = seg.Buffer.AsSpan(0, seg.Capacity);
             EntityCommandHead head = new(type, dataLenByte);
             MemoryMarshal.Write(span.Slice(offset, headSize), in head);
             MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in entity);
-            MemoryMarshal.Write(span.Slice(offset + headSize + entitySize, 2), in componentTypes);
-            MemoryMarshal.Write(span.Slice(offset + headSize + entitySize + 2, dataLength), in componentTypes);
+            MemoryMarshal.Write(span.Slice(offset + headSize + entitySize, dataLength), in componentTypes);
         }
 
         /// <summary>
         /// 向当前活动段写入包含 typeIndex 与数据的命令（例如 AddComponent/SetComponent）。
         /// </summary>
-        private void WriteTypeAndDataCommand<T>(EntityCommandType type, Entity target, ushort typeIndex, T value) where T : struct
+        private void WriteTypeAndDataCommand<T>(EntityCommandType type, Entity target, ushort typeIndex, T value) where T : unmanaged
         {
             int headSize = Marshal.SizeOf<EntityCommandHead>();
             int entitySize = Unsafe.SizeOf<Entity>();
-            int dataLength = Marshal.SizeOf<T>();
+            int dataLength = Unsafe.SizeOf<T>();
+            if (dataLength > ushort.MaxValue)
+                throw new InvalidOperationException($"组件 {typeof(T).Name} 的大小 {dataLength} 字节超过命令缓冲单条命令上限 {ushort.MaxValue}。");
+
             ushort dataLenByte = (ushort)dataLength;
             int required = headSize + entitySize + 2 + dataLength; // head + entity + typeIndex + data
 

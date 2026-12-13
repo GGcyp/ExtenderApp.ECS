@@ -86,8 +86,9 @@ namespace ExtenderApp.ECS
         /// <returns>按目标过滤后的实体枚举器。</returns>
         public RelationTargetEntityEnumerator GetEntitiesWithRelation(RelationType relationType, Entity target)
         {
-            EntityQueryDesc desc = new(ComponentMask.Empty, ComponentMask.Empty, ComponentMask.Empty, ComponentMask.Empty, new RelationMask(relationType));
-            return EQManager.GetOrCreateQuery(desc).Core.GetRelationTargetEntityEnumerator(relationType, target);
+            ThrowIfNotMainThread();
+            EManager.RelationIndex.TryGetChildren(relationType.TypeIndex, target, out var children);
+            return new(children);
         }
 
         /// <summary>
@@ -115,6 +116,7 @@ namespace ExtenderApp.ECS
             var archetype = AManager.GetOrCreateArchetype(default, relationMask);
             var entity = EManager.CreateEntity(archetype, out int archetypeIndex);
             archetype.TrySetRelationTarget(relationType, archetypeIndex, target);
+            EManager.RelationIndex.AddChild(relationType.TypeIndex, target, entity);
             return entity;
         }
 
@@ -129,7 +131,8 @@ namespace ExtenderApp.ECS
         public ChildrenEntityEnumerator GetChildren(Entity entity)
         {
             ThrowIfNotMainThread();
-            return new(ArchetypeRepository, entity);
+            EManager.RelationIndex.TryGetChildren(entity, out var children);
+            return new(children);
         }
     }
 }

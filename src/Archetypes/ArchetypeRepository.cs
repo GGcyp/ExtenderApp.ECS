@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Entities;
 
@@ -41,10 +41,14 @@ namespace ExtenderApp.ECS.Archetypes
         /// <summary>
         /// 当前 Archetype 数量。
         /// </summary>
-        public int Count => totalCount;
+        public int Count => _list.Count;
 
-        private int totalCount;
-        private int removeCount;
+        /// <summary>
+        /// 仓库结构版本：每次新增或移除 Archetype 递增，查询侧据此整体重建匹配集。
+        /// </summary>
+        public int Version => _version;
+
+        private int _version;
 
         public ArchetypeRepository()
         {
@@ -57,7 +61,7 @@ namespace ExtenderApp.ECS.Archetypes
         /// </summary>
         /// <param name="startIndex">起始索引</param>
         /// <returns>从指定索引开始的 Archetype 只读切片</returns>
-        public ReadOnlySpan<Archetype> GetArchetypeSpan(int startIndex) => CollectionsMarshal.AsSpan(_list).Slice(startIndex - removeCount);
+        public ReadOnlySpan<Archetype> GetArchetypeSpan(int startIndex) => CollectionsMarshal.AsSpan(_list).Slice(startIndex);
 
         /// <summary>
         /// 按组件掩码（关系掩码为空）获取 Archetype。
@@ -109,7 +113,7 @@ namespace ExtenderApp.ECS.Archetypes
 
                 _dictionary.Add(key, value);
                 _list.Add(value);
-                totalCount++;
+                _version++;
             }
         }
 
@@ -143,7 +147,7 @@ namespace ExtenderApp.ECS.Archetypes
                 return false;
 
             _list.Remove(archetype);
-            removeCount++;
+            _version++;
             return true;
         }
 

@@ -13,7 +13,7 @@
 - **查询**：`Query<T1,...,T5>()`、`EntityQueryBuilder` / `With<...>()`、`EntityQueryRow` 行遍历（`Deconstruct` / `DeconstructRefs`）。
 - **系统**：`ISystem` 生命周期（`OnCreate` / `OnStart` / `OnUpdate` / `OnStop` / `OnDestroy`），`IParallelSystem<...>` + `AddParallelSystem` 并行遍历。
 - **作业屏障**：并行作业可挂到类型标记屏障，主线程系统注册时声明前置依赖，运行前等待对应作业完成。
-- **线程**：`World` 与 `SystemUpdateContext` 相关 API 需在主线程使用（内部会做检测）。
+- **线程**：`World` 与 `SystemUpdateContext` 相关 API 需在**创建该 World 的线程**上使用（内部会做检测，不再依赖全局主线程记录）。
 
 ---
 
@@ -27,6 +27,8 @@
 | **`class` 组件** | 可用，但会引入**堆分配、GC 压力与间接访问**；是否可接受由**使用方根据场景自行评估**。 |
 
 并行路径中若组件为引用类型，同样需注意**多线程下的可见性与竞态**（与任何共享可变引用类型相同），请自行设计同步或不可变策略。
+
+**类型上限**：组件类型最多 511 种、关系类型最多 63 种、共享组件类型最多 256 种（掩码位宽决定）；超限注册会抛出异常，而不是静默写坏内存。
 
 ---
 
@@ -177,6 +179,7 @@ world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); //
 - **覆盖路径**：直接销毁、批量销毁、级联删除、按查询销毁、命令缓冲回放销毁，全部触发监听。
 - **语义约定**：
   - 主线程同步回调，发生在实体行移除之前；读取组件当前值后立即回调，框架不缓存快照。
+  - 同一实体的多个监听器会先在回调前统一捕获各自组件值，再依次回调（嵌套销毁时按 LIFO 取值，保证每个监听器都拿到本实体的销毁前值）。
   - 重复销毁、版本不匹配的失效句柄不触发。
   - 组件读取失败（理论不应发生）静默跳过，不抛异常。
   - 回调内允许销毁其它实体（嵌套派发各读各的行）；回调内销毁同一实体会导致递归回调，属未定义行为，禁止。
@@ -235,6 +238,7 @@ world.DestroyEntity(player, cascade: true);                      // 级联删除
 - **悬挂惰性**：目标实体销毁后关系值不清除；读取/查询结果用 `World.EManager.IsAlive` 校验。`DestroyEntity(deadTarget, cascade: true)` 可清理仍指向它的悬挂实体。
 - **级联删除**：`cascade: true` 时先删自身再递归删子实体，互指环天然终止（无防环集合）；对已销毁实体调用会清理其悬挂子实体。
 - **遍历约定**：枚举器遍历期间不可执行结构变更（实体增删/迁移）。
+- **按目标查询**：`GetEntitiesWithRelation` / `GetChildren` 基于关系目标索引，复杂度 O(子实体数)；目标销毁后索引中的悬挂条目保留（与行内值的惰性清理语义一致）。
 - **限制**：关系类型上限 63（索引 0 保留给 Empty）；不支持关系携带数据、多目标 1:N（可用组件或中间实体表达）。
 
 ### 已知事项
@@ -247,6 +251,10 @@ world.DestroyEntity(player, cascade: true);                      // 级联删除
 ## 更多说明
 
 - 共享组件（SharedComponent）与 ECS 实体组件（Entity Component）的**类型不能相同**：同一个 `T` 不允许同时作为共享组件与实体组件使用。
+- 共享组件语义：共享组件是「每种类型一个 world 级单例值」（按类型 Set 覆盖与读写），并非 Unity DOTS 中按值分 archetype 的 shared component；跨系统共享全局状态用它，实体分组请用普通组件。
+- 命令缓冲组件数据命令：`CommandBuffer.AddComponent/SetComponent(Entity, T)` 仅支持 `unmanaged` 结构体（含 `bool` 等基础字段的结构体可用）；含引用字段的结构体与 `class` 组件不支持带数据载荷的命令，可用无载荷的 `AddComponent<T>(Entity)`。
+- `CommandBuffer.ModifyComponent`：按掩码整体切换实体组件集合，回放时保留实体既有关系类型。
+- `SkipUnchanged`：在调用点捕获结构版本快照，遍历时跳过快照前未再被触碰的块/段；版本粒度按块（同一块内新增的实体会使整块进入遍历）。
 - 错误与异常消息在库内倾向使用**简体中文**（便于阅读源码与日志）。
 - 若需发布 NuGet，可在 `ExtenderApp.ECS.csproj` 中补充包元数据（`PackageId`、`Authors`、`Description` 等）。
 

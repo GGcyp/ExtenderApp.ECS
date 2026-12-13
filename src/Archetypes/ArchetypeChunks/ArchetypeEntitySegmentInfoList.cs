@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using System.Runtime.InteropServices;
 using ExtenderApp.ECS.Components;
 
@@ -9,6 +9,11 @@ namespace ExtenderApp.ECS.Archetypes
     /// </summary>
     internal class ArchetypeEntitySegmentInfoList : List<ArchetypeEntitySegmentInfo>
     {
+        /// <summary>
+        /// 段盖戳版本：由块管理器在结构变更后写入，段被触碰时盖到对应段上。
+        /// </summary>
+        internal ulong StampVersion;
+
         /// <summary>
         /// 初始化 <see cref="ArchetypeEntitySegmentInfoList" /> 的新实例。
         /// </summary>
@@ -38,6 +43,7 @@ namespace ExtenderApp.ECS.Archetypes
 
             ref var segment = ref Span[segmentIndex];
             segment.TryAdd(entity, handle, out var localIndex);
+            segment.Version = StampVersion;
             globalIndex = segment.StartIndex + localIndex;
         }
 
@@ -64,6 +70,8 @@ namespace ExtenderApp.ECS.Archetypes
                 segment.TryAdds(entities, globalIndexSpan, out int addCount);
                 if (addCount == 0)
                     continue;
+
+                segment.Version = StampVersion;
 
                 if (globalIndex < 0)
                     globalIndex = segment.StartIndex + oldCount;
@@ -99,6 +107,8 @@ namespace ExtenderApp.ECS.Archetypes
                 segment.TryAdds(entities, globalIndexSpan, handles, out int addCount);
                 if (addCount == 0)
                     continue;
+
+                segment.Version = StampVersion;
 
                 if (globalIndex < 0)
                     globalIndex = segment.StartIndex + oldCount;
@@ -192,6 +202,7 @@ namespace ExtenderApp.ECS.Archetypes
             {
                 ref var segment = ref span[chunkIndex];
                 segment.Remove(localIndex, out removedHandle, out changedEntity, out changedHandle);
+                segment.Version = StampVersion;
                 RemoveEmptySegments();
                 return true;
             }
@@ -221,6 +232,7 @@ namespace ExtenderApp.ECS.Archetypes
                     chunkIndexSpan[i] = chunkIndex;
 
                     segment.Remove(localIndex, out var removedHandle, out var changedEntity, out var changedHandle);
+                    segment.Version = StampVersion;
                     removedHandles[i] = removedHandle;
                     changedEntities[i] = changedEntity;
                     changedHandles[i] = changedHandle;
@@ -256,6 +268,7 @@ namespace ExtenderApp.ECS.Archetypes
                     chunkIndexSpan[i] = chunkIndex;
 
                     segment.Remove(localIndex, out var removedHandle, out var changedEntity, out var changedHandle);
+                    segment.Version = StampVersion;
                     removedHandle?.Return();
                     changedEntities[i] = changedEntity;
                     changedHandles[i] = changedHandle;
@@ -302,6 +315,7 @@ namespace ExtenderApp.ECS.Archetypes
 
                 RemoveAt(i);
             }
+
         }
 
         /// <summary>
@@ -315,11 +329,15 @@ namespace ExtenderApp.ECS.Archetypes
             if (Count == 0)
                 return false;
 
+            // 必须从下标 0 起选择首个非满段：列块分配（AddToColumn）同样从首块起填，
+            // 二者按「低下标优先」保持一一对齐，跳过前面的段会导致行与列块错位。
             foreach (var segment in Span)
             {
                 segmentIndex++;
                 if (segment.HasFree)
+                {
                     return true;
+                }
             }
             return false;
         }

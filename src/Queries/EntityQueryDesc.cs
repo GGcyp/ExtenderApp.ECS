@@ -65,9 +65,9 @@ namespace ExtenderApp.ECS.Queries
 		public int ComponentCount { get; }
 
 		/// <summary>
-		/// 返回当前查询描述是否表示一个空查询（即没有任何查询条件）。通常情况下，空查询不应被创建或使用。
+		/// 返回当前查询描述是否表示一个空查询（Query/All/Any/None/Relation 全部为空）。
 		/// </summary>
-		public bool IsEmpty => Query.IsEmpty;
+		public bool IsEmpty => Query.IsEmpty && All.IsEmpty && Any.IsEmpty && None.IsEmpty && Relation.IsEmpty;
 
 		/// <summary>
 		/// 使用指定的 componentType 类型创建一个新的查询描述符实例。

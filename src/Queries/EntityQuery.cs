@@ -3,22 +3,22 @@ using System.Runtime.CompilerServices;
 namespace ExtenderApp.ECS.Queries
 {
     /// <summary>
-    /// ÊµÌå²éÑ¯£¨Ö»·µ»ØÊµÌå¾ä±ú£©µÄÇáÁ¿°ü×°¡£
+    /// å®ä½“æŸ¥è¯¢ï¼ˆåªè¿”å›å®ä½“å¥æŸ„ï¼‰çš„è½»é‡åŒ…è£…ã€‚
     /// </summary>
     public readonly struct EntityQuery
     {
         /// <summary>
-        /// »ñÈ¡µ±Ç°²éÑ¯µÄºËĞÄÊı¾İ½á¹¹£¬°üº¬²éÑ¯Ìõ¼ş¡¢Æ¥ÅäµÄ Archetype/chunk ĞÅÏ¢µÈ¡£¸ÃÊôĞÔÌá¹©¶Ô²éÑ¯ºËĞÄµÄÖ»¶Á·ÃÎÊ£¬¹©ÄÚ²¿Ê¹ÓÃºÍµ÷ÊÔ²Î¿¼¡£
+        /// è·å–å½“å‰æŸ¥è¯¢çš„æ ¸å¿ƒæ•°æ®ç»“æ„ï¼ŒåŒ…å«æŸ¥è¯¢æ¡ä»¶ã€åŒ¹é…çš„ Archetype/chunk ä¿¡æ¯ç­‰ã€‚è¯¥å±æ€§æä¾›å¯¹æŸ¥è¯¢æ ¸å¿ƒçš„åªè¯»è®¿é—®ï¼Œä¾›å†…éƒ¨ä½¿ç”¨å’Œè°ƒè¯•å‚è€ƒã€‚
         /// </summary>
         internal EntityQueryCore Core { get; }
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°²éÑ¯µÄÃèÊöĞÅÏ¢£¬°üº¬²éÑ¯Ìõ¼ş¡¢Æ¥ÅäµÄ Archetype/chunk ĞÅÏ¢µÈ¡£¸ÃÊôĞÔÌá¹©¶Ô²éÑ¯ºËĞÄÃèÊöµÄÖ»¶Á·ÃÎÊ£¬¹©ÄÚ²¿Ê¹ÓÃºÍµ÷ÊÔ²Î¿¼¡£
+        /// è·å–å½“å‰æŸ¥è¯¢çš„æè¿°ä¿¡æ¯ï¼ŒåŒ…å«æŸ¥è¯¢æ¡ä»¶ã€åŒ¹é…çš„ Archetype/chunk ä¿¡æ¯ç­‰ã€‚è¯¥å±æ€§æä¾›å¯¹æŸ¥è¯¢æ ¸å¿ƒæè¿°çš„åªè¯»è®¿é—®ï¼Œä¾›å†…éƒ¨ä½¿ç”¨å’Œè°ƒè¯•å‚è€ƒã€‚
         /// </summary>
         internal ref readonly EntityQueryDesc QueryDesc => ref Core.QueryDesc;
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°ÊµÌå²éÑ¯ÊÇ·ñÎª¿Õ£¨¼´Î´ÕıÈ·¹¹½¨»òÒÑ±»Ïú»Ù£©¡£Èç¹û²éÑ¯ºËĞÄÎª null Ôò±íÊ¾²éÑ¯ÎŞĞ§»òÎ´³õÊ¼»¯¡£
+        /// è·å–å½“å‰å®ä½“æŸ¥è¯¢æ˜¯å¦ä¸ºç©ºï¼ˆå³æœªæ­£ç¡®æ„å»ºæˆ–å·²è¢«é”€æ¯ï¼‰ã€‚å¦‚æœæŸ¥è¯¢æ ¸å¿ƒä¸º null åˆ™è¡¨ç¤ºæŸ¥è¯¢æ— æ•ˆæˆ–æœªåˆå§‹åŒ–ã€‚
         /// </summary>
         public bool IsEmpty => Core == null;
 
@@ -28,15 +28,15 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// »ñÈ¡°´ĞĞÊä³öµÄ²éÑ¯ĞĞÃ¶¾ÙÆ÷£¨ÓÃÓÚ foreach£©¡£ ·µ»ØµÄÃ¶¾ÙÆ÷»á°´ Archetype/chunk Ë³Ğò±éÀúËùÓĞÆ¥ÅäÊµÌå£¬²¢ÔÚÃ¿ĞĞÖĞÖ»°üº¬ÊµÌå¾ä±ú£¨Entity£©¡£
+        /// è·å–æŒ‰è¡Œè¾“å‡ºçš„æŸ¥è¯¢è¡Œæšä¸¾å™¨ï¼ˆç”¨äº foreachï¼‰ã€‚ è¿”å›çš„æšä¸¾å™¨ä¼šæŒ‰ Archetype/chunk é¡ºåºéå†æ‰€æœ‰åŒ¹é…å®ä½“ï¼Œå¹¶åœ¨æ¯è¡Œä¸­åªåŒ…å«å®ä½“å¥æŸ„ï¼ˆEntityï¼‰ã€‚
         /// </summary>
         public GlobalRowEnumerator GetEnumerator() => new(Core.GetArchetypeEntityEnumerator());
 
         /// <summary>
-        /// Ê¹ÓÃÖ¸¶¨µÄÎ¯ÍĞ¶Ô²éÑ¯ÖĞµÄÃ¿Ò»ĞĞÖ´ĞĞ²Ù×÷¡£ Î¯ÍĞÇ©ÃûÓ¦Îª <c>void (Entity)</c>£»µ÷ÓÃÊ±»áÍ¨¹ı <see cref="EntityQueryDelegateInvoker" /> Éú³É²¢»º´æµÄµ÷ÓÃÆ÷Ö´ĞĞ£¬±ÜÃâ·´Éä¿ªÏú¡£
+        /// ä½¿ç”¨æŒ‡å®šçš„å§”æ‰˜å¯¹æŸ¥è¯¢ä¸­çš„æ¯ä¸€è¡Œæ‰§è¡Œæ“ä½œã€‚ å§”æ‰˜ç­¾ååº”ä¸º <c>void (Entity)</c>ï¼›è°ƒç”¨æ—¶ä¼šé€šè¿‡ <see cref="EntityQueryDelegateInvoker" /> ç”Ÿæˆå¹¶ç¼“å­˜çš„è°ƒç”¨å™¨æ‰§è¡Œï¼Œé¿å…åå°„å¼€é”€ã€‚
         /// </summary>
-        /// <typeparam name="TDelegate">ÒªÖ´ĞĞµÄÎ¯ÍĞÀàĞÍ£¬±ØĞë·µ»Ø void ÇÒ½ÓÊÕµ¥¸ö Entity ²ÎÊı¡£</typeparam>
-        /// <param name="delegate">ÒªÖ´ĞĞµÄÎ¯ÍĞÊµÀı¡£</param>
+        /// <typeparam name="TDelegate">è¦æ‰§è¡Œçš„å§”æ‰˜ç±»å‹ï¼Œå¿…é¡»è¿”å› void ä¸”æ¥æ”¶å•ä¸ª Entity å‚æ•°ã€‚</typeparam>
+        /// <param name="delegate">è¦æ‰§è¡Œçš„å§”æ‰˜å®ä¾‹ã€‚</param>
         public void Query<TDelegate>(TDelegate @delegate)
             where TDelegate : Delegate
         {
@@ -46,53 +46,53 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// µ¥×é¼şÊµÌå²éÑ¯°ü×°¡£ ¸ºÔğ»ùÓÚ <see cref="EntityQueryCore" /> ´´½¨Ö¸¶¨×é¼şÀàĞÍµÄ·ÃÎÊÆ÷ÓëÃ¶¾ÙÆ÷¡£ ¿ÉÍ¨¹ı <see cref="GetEnumerator" /> Óë foreach Óï·¨±éÀú²éÑ¯½á¹ûĞĞ£¬»òÊ¹ÓÃ <see
-    /// cref="Query{TDelegate}(TDelegate)" /> ´«ÈëÎ¯ÍĞ½øĞĞÅúÁ¿´¦Àí¡£
+    /// å•ç»„ä»¶å®ä½“æŸ¥è¯¢åŒ…è£…ã€‚ è´Ÿè´£åŸºäº <see cref="EntityQueryCore" /> åˆ›å»ºæŒ‡å®šç»„ä»¶ç±»å‹çš„è®¿é—®å™¨ä¸æšä¸¾å™¨ã€‚ å¯é€šè¿‡ <see cref="GetEnumerator" /> ä¸ foreach è¯­æ³•éå†æŸ¥è¯¢ç»“æœè¡Œï¼Œæˆ–ä½¿ç”¨ <see
+    /// cref="Query{TDelegate}(TDelegate)" /> ä¼ å…¥å§”æ‰˜è¿›è¡Œæ‰¹é‡å¤„ç†ã€‚
     /// </summary>
-    /// <typeparam name="T1">²éÑ¯µÄ×é¼şÀàĞÍ¡£</typeparam>
+    /// <typeparam name="T1">æŸ¥è¯¢çš„ç»„ä»¶ç±»å‹ã€‚</typeparam>
     public readonly struct EntityQuery<T1>
     {
         private readonly EntityQueryCore _core;
-        private readonly bool _skipUnchanged;
+        private readonly ulong _skipUnchangedVersion;
 
         /// <summary>
-        /// µ±Ç°²éÑ¯½á¹ûÖĞÆ¥ÅäµÄÊµÌåÊıÁ¿¡£¸ÃÖµÓÉÄÚ²¿µÄ <see cref="EntityQueryCore" /> Î¬»¤£¬·´Ó³µ±Ç°²éÑ¯Ìõ¼şÏÂµÄÊµÌå×ÜÊı¡£
+        /// å½“å‰æŸ¥è¯¢ç»“æœä¸­åŒ¹é…çš„å®ä½“æ•°é‡ã€‚è¯¥å€¼ç”±å†…éƒ¨çš„ <see cref="EntityQueryCore" /> ç»´æŠ¤ï¼Œåæ˜ å½“å‰æŸ¥è¯¢æ¡ä»¶ä¸‹çš„å®ä½“æ€»æ•°ã€‚
         /// </summary>
         public int Count => _core.EntityCount;
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°ÊµÌå²éÑ¯ÊÇ·ñÎª¿Õ£¨¼´Î´ÕıÈ·¹¹½¨»òÒÑ±»Ïú»Ù£©¡£Èç¹û²éÑ¯ºËĞÄÎª null Ôò±íÊ¾²éÑ¯ÎŞĞ§»òÎ´³õÊ¼»¯¡£
+        /// è·å–å½“å‰å®ä½“æŸ¥è¯¢æ˜¯å¦ä¸ºç©ºï¼ˆå³æœªæ­£ç¡®æ„å»ºæˆ–å·²è¢«é”€æ¯ï¼‰ã€‚å¦‚æœæŸ¥è¯¢æ ¸å¿ƒä¸º null åˆ™è¡¨ç¤ºæŸ¥è¯¢æ— æ•ˆæˆ–æœªåˆå§‹åŒ–ã€‚
         /// </summary>
         public bool IsEmpty => _core == null;
 
         internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
         {
             _core = core;
-            _skipUnchanged = skipUnchanged;
+            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
         }
 
         /// <summary>
-        /// ·µ»ØÒ»¸öĞÂµÄ²éÑ¯¸±±¾²¢ÉèÖÃÊÇ·ñÔÚ±éÀúÊ±Ìø¹ıÎ´±ä»¯µÄ¿é¡£ ÓÃÓÚÔÚ¶ÔĞÔÄÜÃô¸ĞµÄ³¡¾°ÖĞÅÅ³ıÎ´·¢Éú±ä¸üµÄÊı¾İ¿é¡£
+        /// è¿”å›ä¸€ä¸ªæ–°çš„æŸ¥è¯¢å‰¯æœ¬ï¼Œå…¶éå†æ—¶åªäº§å‡ºç»“æ„ç‰ˆæœ¬å¤§äºç­‰äºæœ¬æ¬¡è°ƒç”¨æ—¶å¿«ç…§çš„å—ï¼ˆè·³è¿‡æœ¬æ¬¡è°ƒç”¨å‰æœªè¢«è§¦ç¢°çš„å—ï¼‰ã€‚
         /// </summary>
-        /// <param name="skip">ÊÇ·ñÌø¹ıÎ´±ä»¯¿é£¬Ä¬ÈÏ true¡£</param>
-        /// <returns>·µ»ØÅäÖÃºóµÄ²éÑ¯¶ÔÏó¡£</returns>
+        /// <param name="skip">ä¸º true æ—¶åœ¨æœ¬æ¬¡è°ƒç”¨ç‚¹æ•è·ç»“æ„ç‰ˆæœ¬å¿«ç…§å¹¶å¯ç”¨è·³è¿‡ï¼›false å…³é—­ã€‚</param>
+        /// <returns>è¿”å›é…ç½®åçš„æŸ¥è¯¢å¯¹è±¡ã€‚</returns>
         public EntityQuery<T1> SkipUnchanged(bool skip = true) => new(_core, skip);
 
         /// <summary>
-        /// »ñÈ¡°´ĞĞÊä³öµÄ²éÑ¯ĞĞÃ¶¾ÙÆ÷£¨ÓÃÓÚ foreach£©¡£ ·µ»ØµÄÃ¶¾ÙÆ÷»á°´ Archetype/chunk Ë³Ğò±éÀúËùÓĞÆ¥ÅäÊµÌå£¬²¢ÔÚÃ¿ĞĞÖĞ°üº¬×é¼ş·ÃÎÊÆ÷ÓëÊµÌåĞÅÏ¢¡£
+        /// è·å–æŒ‰è¡Œè¾“å‡ºçš„æŸ¥è¯¢è¡Œæšä¸¾å™¨ï¼ˆç”¨äº foreachï¼‰ã€‚ è¿”å›çš„æšä¸¾å™¨ä¼šæŒ‰ Archetype/chunk é¡ºåºéå†æ‰€æœ‰åŒ¹é…å®ä½“ï¼Œå¹¶åœ¨æ¯è¡Œä¸­åŒ…å«ç»„ä»¶è®¿é—®å™¨ä¸å®ä½“ä¿¡æ¯ã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public GlobalRowEnumerator<T1> GetEnumerator()
-            => new(GetArchetypeAccessorFor<T1>(), _core.GetArchetypeEntityEnumerator());
+            => new(GetArchetypeAccessorFor<T1>(), _core.GetArchetypeEntityEnumerator(_skipUnchangedVersion));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchanged);
+        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchangedVersion);
 
         /// <summary>
-        /// Ê¹ÓÃÖ¸¶¨µÄÎ¯ÍĞ¶Ô²éÑ¯ÖĞµÄÃ¿Ò»ĞĞÖ´ĞĞ²Ù×÷¡£ Î¯ÍĞ»á±»Í¨¹ı <see cref="EntityQueryDelegateInvoker" /> Éú³É²¢»º´æµÄµ÷ÓÃÆ÷Ö´ĞĞ£¬±ÜÃâ·´Éä¿ªÏú¡£
+        /// ä½¿ç”¨æŒ‡å®šçš„å§”æ‰˜å¯¹æŸ¥è¯¢ä¸­çš„æ¯ä¸€è¡Œæ‰§è¡Œæ“ä½œã€‚ å§”æ‰˜ä¼šè¢«é€šè¿‡ <see cref="EntityQueryDelegateInvoker" /> ç”Ÿæˆå¹¶ç¼“å­˜çš„è°ƒç”¨å™¨æ‰§è¡Œï¼Œé¿å…åå°„å¼€é”€ã€‚
         /// </summary>
-        /// <typeparam name="TDelegate">ÒªÖ´ĞĞµÄÎ¯ÍĞÀàĞÍ£¬±ØĞë·µ»Ø void¡£</typeparam>
-        /// <param name="delegate">ÒªÖ´ĞĞµÄÎ¯ÍĞÊµÀı¡£</param>
+        /// <typeparam name="TDelegate">è¦æ‰§è¡Œçš„å§”æ‰˜ç±»å‹ï¼Œå¿…é¡»è¿”å› voidã€‚</typeparam>
+        /// <param name="delegate">è¦æ‰§è¡Œçš„å§”æ‰˜å®ä¾‹ã€‚</param>
         public void Query<TDelegate>(TDelegate @delegate)
             where TDelegate : Delegate
         {
@@ -104,47 +104,47 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// Ë«×é¼şÊµÌå²éÑ¯°ü×°¡£ Ìá¹©°´ĞĞÃ¶¾ÙÓëÎ¯ÍĞÖ´ĞĞµÄÄÜÁ¦£¬Ö§³ÖÁ´Ê½ÉèÖÃÊÇ·ñÌø¹ıÎ´±ä»¯¿é¡£
+    /// åŒç»„ä»¶å®ä½“æŸ¥è¯¢åŒ…è£…ã€‚ æä¾›æŒ‰è¡Œæšä¸¾ä¸å§”æ‰˜æ‰§è¡Œçš„èƒ½åŠ›ï¼Œæ”¯æŒé“¾å¼è®¾ç½®æ˜¯å¦è·³è¿‡æœªå˜åŒ–å—ã€‚
     /// </summary>
-    /// <typeparam name="T1">µÚÒ»¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T2">µÚ¶ş¸ö×é¼şÀàĞÍ¡£</typeparam>
+    /// <typeparam name="T1">ç¬¬ä¸€ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T2">ç¬¬äºŒä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
     public readonly struct EntityQuery<T1, T2>
     {
         private readonly EntityQueryCore _core;
-        private readonly bool _skipUnchanged;
+        private readonly ulong _skipUnchangedVersion;
 
         /// <summary>
-        /// µ±Ç°²éÑ¯½á¹ûÖĞÆ¥ÅäµÄÊµÌåÊıÁ¿¡£¸ÃÖµÓÉÄÚ²¿µÄ <see cref="EntityQueryCore" /> Î¬»¤£¬·´Ó³µ±Ç°²éÑ¯Ìõ¼şÏÂµÄÊµÌå×ÜÊı¡£
+        /// å½“å‰æŸ¥è¯¢ç»“æœä¸­åŒ¹é…çš„å®ä½“æ•°é‡ã€‚è¯¥å€¼ç”±å†…éƒ¨çš„ <see cref="EntityQueryCore" /> ç»´æŠ¤ï¼Œåæ˜ å½“å‰æŸ¥è¯¢æ¡ä»¶ä¸‹çš„å®ä½“æ€»æ•°ã€‚
         /// </summary>
         public int Count => _core.EntityCount;
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°ÊµÌå²éÑ¯ÊÇ·ñÎª¿Õ£¨¼´Î´ÕıÈ·¹¹½¨»òÒÑ±»Ïú»Ù£©¡£Èç¹û²éÑ¯ºËĞÄÎª null Ôò±íÊ¾²éÑ¯ÎŞĞ§»òÎ´³õÊ¼»¯¡£
+        /// è·å–å½“å‰å®ä½“æŸ¥è¯¢æ˜¯å¦ä¸ºç©ºï¼ˆå³æœªæ­£ç¡®æ„å»ºæˆ–å·²è¢«é”€æ¯ï¼‰ã€‚å¦‚æœæŸ¥è¯¢æ ¸å¿ƒä¸º null åˆ™è¡¨ç¤ºæŸ¥è¯¢æ— æ•ˆæˆ–æœªåˆå§‹åŒ–ã€‚
         /// </summary>
         public bool IsEmpty => _core == null;
 
         internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
         {
             _core = core;
-            _skipUnchanged = skipUnchanged;
+            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
         }
 
         /// <summary>
-        /// ·µ»ØÒ»¸öĞÂµÄ²éÑ¯¸±±¾²¢ÉèÖÃÊÇ·ñÔÚ±éÀúÊ±Ìø¹ıÎ´±ä»¯µÄ¿é¡£
+        /// è¿”å›ä¸€ä¸ªæ–°çš„æŸ¥è¯¢å‰¯æœ¬ï¼Œå…¶éå†æ—¶åªäº§å‡ºæœ¬æ¬¡è°ƒç”¨åç»“æ„ç‰ˆæœ¬å‘ç”Ÿå˜åŒ–çš„å—ã€‚
         /// </summary>
         public EntityQuery<T1, T2> SkipUnchanged(bool skip = true) => new(_core, skip);
 
         /// <summary>
-        /// »ñÈ¡ÓÃÓÚ foreach µÄĞĞÃ¶¾ÙÆ÷£¬Ã¶¾ÙÃ¿Ò»ĞĞÖĞµÄÁ½¸ö×é¼ş·ÃÎÊÆ÷¼°ÊµÌåĞÅÏ¢¡£
+        /// è·å–ç”¨äº foreach çš„è¡Œæšä¸¾å™¨ï¼Œæšä¸¾æ¯ä¸€è¡Œä¸­çš„ä¸¤ä¸ªç»„ä»¶è®¿é—®å™¨åŠå®ä½“ä¿¡æ¯ã€‚
         /// </summary>
         public GlobalRowEnumerator<T1, T2> GetEnumerator()
-            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), _core.GetArchetypeEntityEnumerator());
+            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), _core.GetArchetypeEntityEnumerator(_skipUnchangedVersion));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchanged);
+        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchangedVersion);
 
         /// <summary>
-        /// Ê¹ÓÃÖ¸¶¨µÄÎ¯ÍĞ¶Ô²éÑ¯½á¹û½øĞĞ´¦Àí¡£
+        /// ä½¿ç”¨æŒ‡å®šçš„å§”æ‰˜å¯¹æŸ¥è¯¢ç»“æœè¿›è¡Œå¤„ç†ã€‚
         /// </summary>
         public void Query<TDelegate>(TDelegate @delegate)
             where TDelegate : Delegate
@@ -157,48 +157,48 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// Èı×é¼şÊµÌå²éÑ¯°ü×°¡£
+    /// ä¸‰ç»„ä»¶å®ä½“æŸ¥è¯¢åŒ…è£…ã€‚
     /// </summary>
-    /// <typeparam name="T1">µÚÒ»¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T2">µÚ¶ş¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T3">µÚÈı¸ö×é¼şÀàĞÍ¡£</typeparam>
+    /// <typeparam name="T1">ç¬¬ä¸€ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T2">ç¬¬äºŒä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T3">ç¬¬ä¸‰ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
     public readonly struct EntityQuery<T1, T2, T3>
     {
         private readonly EntityQueryCore _core;
-        private readonly bool _skipUnchanged;
+        private readonly ulong _skipUnchangedVersion;
 
         /// <summary>
-        /// µ±Ç°²éÑ¯½á¹ûÖĞÆ¥ÅäµÄÊµÌåÊıÁ¿¡£¸ÃÖµÓÉÄÚ²¿µÄ <see cref="EntityQueryCore" /> Î¬»¤£¬·´Ó³µ±Ç°²éÑ¯Ìõ¼şÏÂµÄÊµÌå×ÜÊı¡£
+        /// å½“å‰æŸ¥è¯¢ç»“æœä¸­åŒ¹é…çš„å®ä½“æ•°é‡ã€‚è¯¥å€¼ç”±å†…éƒ¨çš„ <see cref="EntityQueryCore" /> ç»´æŠ¤ï¼Œåæ˜ å½“å‰æŸ¥è¯¢æ¡ä»¶ä¸‹çš„å®ä½“æ€»æ•°ã€‚
         /// </summary>
         public int Count => _core.EntityCount;
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°ÊµÌå²éÑ¯ÊÇ·ñÎª¿Õ£¨¼´Î´ÕıÈ·¹¹½¨»òÒÑ±»Ïú»Ù£©¡£Èç¹û²éÑ¯ºËĞÄÎª null Ôò±íÊ¾²éÑ¯ÎŞĞ§»òÎ´³õÊ¼»¯¡£
+        /// è·å–å½“å‰å®ä½“æŸ¥è¯¢æ˜¯å¦ä¸ºç©ºï¼ˆå³æœªæ­£ç¡®æ„å»ºæˆ–å·²è¢«é”€æ¯ï¼‰ã€‚å¦‚æœæŸ¥è¯¢æ ¸å¿ƒä¸º null åˆ™è¡¨ç¤ºæŸ¥è¯¢æ— æ•ˆæˆ–æœªåˆå§‹åŒ–ã€‚
         /// </summary>
         public bool IsEmpty => _core == null;
 
         internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
         {
             _core = core;
-            _skipUnchanged = skipUnchanged;
+            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
         }
 
         /// <summary>
-        /// ÉèÖÃÊÇ·ñÌø¹ıÎ´±ä»¯¿é¡£
+        /// è®¾ç½®æ˜¯å¦è·³è¿‡æœªå˜åŒ–å—ï¼ˆå¿«ç…§åœ¨æœ¬æ¬¡è°ƒç”¨ç‚¹æ•è·ï¼‰ã€‚
         /// </summary>
         public EntityQuery<T1, T2, T3> SkipUnchanged(bool skip = true) => new(_core, skip);
 
         /// <summary>
-        /// »ñÈ¡ÓÃÓÚ foreach µÄĞĞÃ¶¾ÙÆ÷£¬Ã¶¾ÙÃ¿Ò»ĞĞÖĞµÄÈı¸ö×é¼ş·ÃÎÊÆ÷¼°ÊµÌåĞÅÏ¢¡£
+        /// è·å–ç”¨äº foreach çš„è¡Œæšä¸¾å™¨ï¼Œæšä¸¾æ¯ä¸€è¡Œä¸­çš„ä¸‰ä¸ªç»„ä»¶è®¿é—®å™¨åŠå®ä½“ä¿¡æ¯ã€‚
         /// </summary>
         public GlobalRowEnumerator<T1, T2, T3> GetEnumerator()
-            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), GetArchetypeAccessorFor<T3>(), _core.GetArchetypeEntityEnumerator());
+            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), GetArchetypeAccessorFor<T3>(), _core.GetArchetypeEntityEnumerator(_skipUnchangedVersion));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchanged);
+        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchangedVersion);
 
         /// <summary>
-        /// Ê¹ÓÃÖ¸¶¨µÄÎ¯ÍĞ¶Ô²éÑ¯½á¹û½øĞĞ´¦Àí¡£
+        /// ä½¿ç”¨æŒ‡å®šçš„å§”æ‰˜å¯¹æŸ¥è¯¢ç»“æœè¿›è¡Œå¤„ç†ã€‚
         /// </summary>
         public void Query<TDelegate>(TDelegate @delegate)
             where TDelegate : Delegate
@@ -211,49 +211,49 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ËÄ×é¼şÊµÌå²éÑ¯°ü×°¡£
+    /// å››ç»„ä»¶å®ä½“æŸ¥è¯¢åŒ…è£…ã€‚
     /// </summary>
-    /// <typeparam name="T1">µÚÒ»¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T2">µÚ¶ş¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T3">µÚÈı¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T4">µÚËÄ¸ö×é¼şÀàĞÍ¡£</typeparam>
+    /// <typeparam name="T1">ç¬¬ä¸€ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T2">ç¬¬äºŒä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T3">ç¬¬ä¸‰ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T4">ç¬¬å››ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
     public readonly struct EntityQuery<T1, T2, T3, T4>
     {
         private readonly EntityQueryCore _core;
-        private readonly bool _skipUnchanged;
+        private readonly ulong _skipUnchangedVersion;
 
         /// <summary>
-        /// µ±Ç°²éÑ¯½á¹ûÖĞÆ¥ÅäµÄÊµÌåÊıÁ¿¡£¸ÃÖµÓÉÄÚ²¿µÄ <see cref="EntityQueryCore" /> Î¬»¤£¬·´Ó³µ±Ç°²éÑ¯Ìõ¼şÏÂµÄÊµÌå×ÜÊı¡£
+        /// å½“å‰æŸ¥è¯¢ç»“æœä¸­åŒ¹é…çš„å®ä½“æ•°é‡ã€‚è¯¥å€¼ç”±å†…éƒ¨çš„ <see cref="EntityQueryCore" /> ç»´æŠ¤ï¼Œåæ˜ å½“å‰æŸ¥è¯¢æ¡ä»¶ä¸‹çš„å®ä½“æ€»æ•°ã€‚
         /// </summary>
         public int Count => _core.EntityCount;
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°ÊµÌå²éÑ¯ÊÇ·ñÎª¿Õ£¨¼´Î´ÕıÈ·¹¹½¨»òÒÑ±»Ïú»Ù£©¡£Èç¹û²éÑ¯ºËĞÄÎª null Ôò±íÊ¾²éÑ¯ÎŞĞ§»òÎ´³õÊ¼»¯¡£
+        /// è·å–å½“å‰å®ä½“æŸ¥è¯¢æ˜¯å¦ä¸ºç©ºï¼ˆå³æœªæ­£ç¡®æ„å»ºæˆ–å·²è¢«é”€æ¯ï¼‰ã€‚å¦‚æœæŸ¥è¯¢æ ¸å¿ƒä¸º null åˆ™è¡¨ç¤ºæŸ¥è¯¢æ— æ•ˆæˆ–æœªåˆå§‹åŒ–ã€‚
         /// </summary>
         public bool IsEmpty => _core == null;
 
         internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
         {
             _core = core;
-            _skipUnchanged = skipUnchanged;
+            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
         }
 
         /// <summary>
-        /// ÉèÖÃÊÇ·ñÌø¹ıÎ´±ä»¯¿é¡£
+        /// è®¾ç½®æ˜¯å¦è·³è¿‡æœªå˜åŒ–å—ï¼ˆå¿«ç…§åœ¨æœ¬æ¬¡è°ƒç”¨ç‚¹æ•è·ï¼‰ã€‚
         /// </summary>
         public EntityQuery<T1, T2, T3, T4> SkipUnchanged(bool skip = true) => new(_core, skip);
 
         /// <summary>
-        /// »ñÈ¡ÓÃÓÚ foreach µÄĞĞÃ¶¾ÙÆ÷£¬Ã¶¾ÙÃ¿Ò»ĞĞÖĞµÄËÄ¸ö×é¼ş·ÃÎÊÆ÷¼°ÊµÌåĞÅÏ¢¡£
+        /// è·å–ç”¨äº foreach çš„è¡Œæšä¸¾å™¨ï¼Œæšä¸¾æ¯ä¸€è¡Œä¸­çš„å››ä¸ªç»„ä»¶è®¿é—®å™¨åŠå®ä½“ä¿¡æ¯ã€‚
         /// </summary>
         public GlobalRowEnumerator<T1, T2, T3, T4> GetEnumerator()
-            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), GetArchetypeAccessorFor<T3>(), GetArchetypeAccessorFor<T4>(), _core.GetArchetypeEntityEnumerator());
+            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), GetArchetypeAccessorFor<T3>(), GetArchetypeAccessorFor<T4>(), _core.GetArchetypeEntityEnumerator(_skipUnchangedVersion));
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchanged);
+        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchangedVersion);
 
         /// <summary>
-        /// Ê¹ÓÃÖ¸¶¨µÄÎ¯ÍĞ¶Ô²éÑ¯½á¹û½øĞĞ´¦Àí¡£
+        /// ä½¿ç”¨æŒ‡å®šçš„å§”æ‰˜å¯¹æŸ¥è¯¢ç»“æœè¿›è¡Œå¤„ç†ã€‚
         /// </summary>
         public void Query<TDelegate>(TDelegate @delegate)
             where TDelegate : Delegate
@@ -266,53 +266,53 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// <typeparam name="T2">µÚ¶ş¸ö×é¼şÀàĞÍ¡£</typeparam> Îå×é¼şÊµÌå²éÑ¯°ü×°¡£
+    /// <typeparam name="T2">ç¬¬äºŒä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam> äº”ç»„ä»¶å®ä½“æŸ¥è¯¢åŒ…è£…ã€‚
     /// </summary>
-    /// <typeparam name="T1">µÚÒ»¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T2">µÚ¶ş¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T3">µÚÈı¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T4">µÚËÄ¸ö×é¼şÀàĞÍ¡£</typeparam>
-    /// <typeparam name="T5">µÚÎå¸ö×é¼şÀàĞÍ¡£</typeparam>
+    /// <typeparam name="T1">ç¬¬ä¸€ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T2">ç¬¬äºŒä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T3">ç¬¬ä¸‰ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T4">ç¬¬å››ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
+    /// <typeparam name="T5">ç¬¬äº”ä¸ªç»„ä»¶ç±»å‹ã€‚</typeparam>
     public readonly struct EntityQuery<T1, T2, T3, T4, T5>
     {
         private readonly EntityQueryCore _core;
-        private readonly bool _skipUnchanged;
+        private readonly ulong _skipUnchangedVersion;
 
         /// <summary>
-        /// µ±Ç°²éÑ¯½á¹ûÖĞÆ¥ÅäµÄÊµÌåÊıÁ¿¡£¸ÃÖµÓÉÄÚ²¿µÄ <see cref="EntityQueryCore" /> Î¬»¤£¬·´Ó³µ±Ç°²éÑ¯Ìõ¼şÏÂµÄÊµÌå×ÜÊı¡£
+        /// å½“å‰æŸ¥è¯¢ç»“æœä¸­åŒ¹é…çš„å®ä½“æ•°é‡ã€‚è¯¥å€¼ç”±å†…éƒ¨çš„ <see cref="EntityQueryCore" /> ç»´æŠ¤ï¼Œåæ˜ å½“å‰æŸ¥è¯¢æ¡ä»¶ä¸‹çš„å®ä½“æ€»æ•°ã€‚
         /// </summary>
         public int Count => _core.EntityCount;
 
         /// <summary>
-        /// »ñÈ¡µ±Ç°ÊµÌå²éÑ¯ÊÇ·ñÎª¿Õ£¨¼´Î´ÕıÈ·¹¹½¨»òÒÑ±»Ïú»Ù£©¡£Èç¹û²éÑ¯ºËĞÄÎª null Ôò±íÊ¾²éÑ¯ÎŞĞ§»òÎ´³õÊ¼»¯¡£
+        /// è·å–å½“å‰å®ä½“æŸ¥è¯¢æ˜¯å¦ä¸ºç©ºï¼ˆå³æœªæ­£ç¡®æ„å»ºæˆ–å·²è¢«é”€æ¯ï¼‰ã€‚å¦‚æœæŸ¥è¯¢æ ¸å¿ƒä¸º null åˆ™è¡¨ç¤ºæŸ¥è¯¢æ— æ•ˆæˆ–æœªåˆå§‹åŒ–ã€‚
         /// </summary>
         public bool IsEmpty => _core == null;
 
         internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
         {
             _core = core;
-            _skipUnchanged = skipUnchanged;
+            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
         }
 
         /// <summary>
-        /// ÉèÖÃÊÇ·ñÌø¹ıÎ´±ä»¯¿é¡£
+        /// è®¾ç½®æ˜¯å¦è·³è¿‡æœªå˜åŒ–å—ï¼ˆå¿«ç…§åœ¨æœ¬æ¬¡è°ƒç”¨ç‚¹æ•è·ï¼‰ã€‚
         /// </summary>
         public EntityQuery<T1, T2, T3, T4, T5> SkipUnchanged(bool skip = true) => new(_core, skip);
 
         /// <summary>
-        /// »ñÈ¡ÓÃÓÚ foreach µÄĞĞÃ¶¾ÙÆ÷£¬Ã¶¾ÙÃ¿Ò»ĞĞÖĞµÄÎå¸ö×é¼ş·ÃÎÊÆ÷¼°ÊµÌåĞÅÏ¢¡£
+        /// è·å–ç”¨äº foreach çš„è¡Œæšä¸¾å™¨ï¼Œæšä¸¾æ¯ä¸€è¡Œä¸­çš„äº”ä¸ªç»„ä»¶è®¿é—®å™¨åŠå®ä½“ä¿¡æ¯ã€‚
         /// </summary>
         public GlobalRowEnumerator<T1, T2, T3, T4, T5> GetEnumerator()
-            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), GetArchetypeAccessorFor<T3>(), GetArchetypeAccessorFor<T4>(), GetArchetypeAccessorFor<T5>(), _core.GetArchetypeEntityEnumerator());
+            => new(GetArchetypeAccessorFor<T1>(), GetArchetypeAccessorFor<T2>(), GetArchetypeAccessorFor<T3>(), GetArchetypeAccessorFor<T4>(), GetArchetypeAccessorFor<T5>(), _core.GetArchetypeEntityEnumerator(_skipUnchangedVersion));
 
         /// <summary>
-        /// ÄÚ²¿¸¨Öú£º¸ù¾İÀàĞÍ T1 »ñÈ¡¶ÔÓ¦µÄ GlobalArchetypeAccessor¡£
+        /// å†…éƒ¨è¾…åŠ©ï¼šæ ¹æ®ç±»å‹ T1 è·å–å¯¹åº”çš„ GlobalArchetypeAccessorã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchanged);
+        private GlobalQueryEnumerator<T> GetArchetypeAccessorFor<T>() => _core.GetArchetypeEnumerator<T>(_skipUnchangedVersion);
 
         /// <summary>
-        /// Ê¹ÓÃÖ¸¶¨µÄÎ¯ÍĞ¶Ô²éÑ¯½á¹û½øĞĞ´¦Àí¡£
+        /// ä½¿ç”¨æŒ‡å®šçš„å§”æ‰˜å¯¹æŸ¥è¯¢ç»“æœè¿›è¡Œå¤„ç†ã€‚
         /// </summary>
         public void Query<TDelegate>(TDelegate @delegate)
             where TDelegate : Delegate

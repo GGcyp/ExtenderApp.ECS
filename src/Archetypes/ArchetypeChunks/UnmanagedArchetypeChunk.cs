@@ -11,7 +11,7 @@ namespace ExtenderApp.ECS.Archetypes
     /// - 在 ReturnChunkToPool 中将底层 Chunk 归还给池并清理状态；
     /// - 提供读写、交换和不安全拷贝等操作。
     /// </summary>
-    internal sealed class UnmanagedArchetTypeChunk<T> : ArchetypeChunk<T>
+    internal sealed class UnmanagedArchetypeChunk<T> : ArchetypeChunk<T>
     {
         /// <summary>
         /// 用于租用与归还底层 Chunk 的池引用。
@@ -33,7 +33,7 @@ namespace ExtenderApp.ECS.Archetypes
         /// <summary>
         /// 使用默认共享池构造实例。
         /// </summary>
-        public UnmanagedArchetTypeChunk(ArchetypeChunkProvider<T> provider) : this(provider, ChunkPool.Share)
+        public UnmanagedArchetypeChunk(ArchetypeChunkProvider<T> provider) : this(provider, ChunkPool.Share)
         {
             _chunkPool = ChunkPool.Share;
             chunk = default!;
@@ -42,7 +42,7 @@ namespace ExtenderApp.ECS.Archetypes
         /// <summary>
         /// 使用指定的 <see cref="ChunkPool"/> 构造实例（用于测试或定制池）。
         /// </summary>
-        public UnmanagedArchetTypeChunk(ArchetypeChunkProvider<T> provider, ChunkPool chunkPool) : base(provider)
+        public UnmanagedArchetypeChunk(ArchetypeChunkProvider<T> provider, ChunkPool chunkPool) : base(provider)
         {
             _chunkPool = chunkPool;
             chunk = default!;

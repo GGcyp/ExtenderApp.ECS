@@ -44,9 +44,9 @@ namespace ExtenderApp.ECS.Queries
         private ArchetypeSegment? tail;
 
         /// <summary>
-        /// 上次用于匹配扫描时仓库的元素计数，用于快速判断是否需要重建匹配列表。
+        /// 上次匹配扫描时的仓库结构版本，用于快速判断是否需要重建匹配列表。
         /// </summary>
-        private int lastArchetypeCount;
+        private int lastRepositoryVersion;
 
         /// <summary>
         /// 获取当前查询匹配的实体总数。该属性会遍历匹配的 Archetype 链表并累加每个 Archetype 中的实体数量。
@@ -88,17 +88,22 @@ namespace ExtenderApp.ECS.Queries
             _structureVersionManager = structureVersionManager;
             _repository = allArchetypeList;
             _desc = desc;
-            lastArchetypeCount = 0;
+            lastRepositoryVersion = 0;
         }
 
         /// <summary>
         /// 为指定组件类型创建按 Archetype 聚合的访问器。 返回的 <see cref="ArchetypeAccessor{T}" /> 可用于跨匹配 Archetype 遍历该组件的列数据。
         /// </summary>
         /// <typeparam name="T">组件类型。</typeparam>
-        /// <param name="skipUnchanged">是否启用跳过未发生变化的块的优化（true 将传入当前结构版本）。</param>
+        /// <param name="version">用于跳过旧版本块的快照版本号（0 表示不跳过）。</param>
         /// <returns>相应类型的 <see cref="ArchetypeAccessor{T}" />。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal GlobalQueryEnumerator<T> GetArchetypeEnumerator<T>(bool skipUnchanged) => new(GetArchetypeAccessor<T>(skipUnchanged));
+        internal GlobalQueryEnumerator<T> GetArchetypeEnumerator<T>(ulong version) => new(GetArchetypeAccessor<T>(version));
+
+        /// <summary>
+        /// 获取当前世界的结构版本快照，供 <c>SkipUnchanged</c> 在创建查询包装时捕获。
+        /// </summary>
+        internal ulong GetStructureVersion() => _structureVersionManager.StructureVersion;
 
         /// <summary>
         /// 获取实体枚举器（按匹配的 Archetype 遍历实体句柄）。 该枚举器可与组件访问器配合使用以生成按行的查询结果。
@@ -107,13 +112,18 @@ namespace ExtenderApp.ECS.Queries
         internal GlobalQueryEntityEnumerator GetArchetypeEntityEnumerator() => new(GetArchetypeEntityAccessorEnumerator());
 
         /// <summary>
+        /// 获取实体枚举器（按匹配的 Archetype 遍历实体句柄），并按版本跳过未变化的段（0 表示不跳过）。
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal GlobalQueryEntityEnumerator GetArchetypeEntityEnumerator(ulong version) => new(GetArchetypeEntityAccessorEnumerator(version));
+
+        /// <summary>
         /// 获取原型访问器枚举器。该访问器枚举器会根据当前匹配的 Archetype 链表和版本参数进行初始化，以支持跨 Archetype 的组件列访问。 版本参数的值由 <see cref="GetVersion(bool)" /> 方法根据是否启用跳过未变化块的优化逻辑动态确定。
         /// </summary>
         /// <typeparam name="T">组件类型。</typeparam>
-        /// <param name="skipUnchanged">是否启用跳过未变化块的优化。</param>
         /// <returns>返回相应类型的 <see cref="ArchetypeAccessorEnumerator{T}" />。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private ArchetypeAccessorEnumerator<T> GetArchetypeAccessor<T>(bool skipUnchanged) => new(GetArchetypeSegmentHead(), GetVersion(skipUnchanged));
+        private ArchetypeAccessorEnumerator<T> GetArchetypeAccessor<T>(ulong version) => new(GetArchetypeSegmentHead(), version);
 
         /// <summary>
         /// 获取原型实体访问器枚举器。该枚举器会根据当前匹配的 Archetype 链表进行初始化，以支持跨 Archetype 的实体句柄访问。 由于实体访问器不涉及版本检测，因此不需要传入版本参数。
@@ -121,6 +131,12 @@ namespace ExtenderApp.ECS.Queries
         /// <returns>返回相应类型的 <see cref="ArchetypeEntityAccessorEnumerator" />。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private ArchetypeEntityAccessorEnumerator GetArchetypeEntityAccessorEnumerator() => new(GetArchetypeSegmentHead());
+
+        /// <summary>
+        /// 获取原型实体访问器枚举器（带跳过版本）。
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private ArchetypeEntityAccessorEnumerator GetArchetypeEntityAccessorEnumerator(ulong version) => new(GetArchetypeSegmentHead(), version);
 
         /// <summary>
         /// 返回当前缓存的匹配 Archetype 链表头。在返回前会确保匹配结果为最新（必要时触发重建）。
@@ -133,32 +149,29 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// 根据是否跳过未变化块返回访问器应使用的版本参数。 若 <paramref name="skipUnchanged" /> 为 true，则返回当前结构版本号以启用跳过逻辑；否则返回 0 表示不启用跳过。
-        /// </summary>
-        /// <param name="skipUnchanged">是否跳过未变化的块。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private ulong GetVersion(bool skipUnchanged) => skipUnchanged ? _structureVersionManager.StructureVersion : 0;
-
-        /// <summary>
-        /// 确保当前缓存的匹配集合仍然有效。若仓库计数发生变化则触发重建匹配链表。
+        /// 确保当前缓存的匹配集合仍然有效。若仓库结构版本发生变化则触发整体重建匹配链表。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void EnsureMatches()
         {
-            if (lastArchetypeCount == _repository.Count)
+            if (lastRepositoryVersion == _repository.Version)
                 return;
 
             RebuildMatches();
-            lastArchetypeCount = _repository.Count;
+            lastRepositoryVersion = _repository.Version;
         }
 
         /// <summary>
-        /// 根据查询描述遍历仓库中自上次扫描以来新增的 Archetype，并筛选出满足条件的 Archetype， 将匹配结果以链表形式追加到内部缓存中。
+        /// 根据查询描述遍历仓库中全部 Archetype，筛选出满足条件的 Archetype 并重建匹配链表。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void RebuildMatches()
         {
-            foreach (var archetype in _repository.GetArchetypeSpan(lastArchetypeCount))
+            head = null;
+            tail = null;
+            ArchetypeCount = 0;
+
+            foreach (var archetype in _repository.GetArchetypeSpan(0))
             {
                 if (MatchArchetype(archetype))
                 {
@@ -213,17 +226,5 @@ namespace ExtenderApp.ECS.Queries
             return true;
         }
 
-        /// <summary>
-        /// 获取按关系目标过滤的实体枚举器：遍历当前匹配 Archetype 链表的所有行，仅产出指定关系类型下目标实体与 <paramref name="target" /> 相等的实体。
-        /// </summary>
-        /// <param name="relationType"> 关系类型。 </param>
-        /// <param name="target"> 目标实体。 </param>
-        /// <returns> 按目标过滤后的实体枚举器。 </returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal RelationTargetEntityEnumerator GetRelationTargetEntityEnumerator(RelationType relationType, Entity target)
-        {
-            EnsureMatches();
-            return new(head, relationType, target);
-        }
     }
 }

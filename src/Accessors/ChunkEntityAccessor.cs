@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Archetypes;
+using ExtenderApp.ECS.Archetypes;
 
 namespace ExtenderApp.ECS.Accessors
 {
@@ -8,6 +8,7 @@ namespace ExtenderApp.ECS.Accessors
     internal readonly struct ChunkEntityAccessor
     {
         private readonly ArchetypeEntitySegmentInfoList? segmentInfoList;
+        private readonly ulong version;
 
         /// <summary>
         /// 使用指定 Archetype 初始化实体访问器。
@@ -17,11 +18,21 @@ namespace ExtenderApp.ECS.Accessors
         }
 
         /// <summary>
+        /// 使用指定 Archetype 与跳过版本初始化实体访问器（版本用于跳过未变化的段）。
+        /// </summary>
+        internal ChunkEntityAccessor(Archetype archetype, ulong version)
+        {
+            segmentInfoList = archetype.Entities;
+            this.version = version;
+        }
+
+        /// <summary>
         /// 使用实体段列表初始化访问器。
         /// </summary>
         internal ChunkEntityAccessor(ArchetypeEntitySegmentInfoList? segmentInfoList)
         {
             this.segmentInfoList = segmentInfoList;
+            version = 0;
         }
 
         /// <summary>
@@ -55,6 +66,6 @@ namespace ExtenderApp.ECS.Accessors
         /// <summary>
         /// 获取按段遍历的结构体枚举器，用于逐段枚举实体。
         /// </summary>
-        public ChunkEntityAccessorEnumerator GetEnumerator() => new(segmentInfoList);
+        public ChunkEntityAccessorEnumerator GetEnumerator() => new(segmentInfoList!, version);
     }
 }

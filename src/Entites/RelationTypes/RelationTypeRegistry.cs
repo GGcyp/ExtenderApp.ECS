@@ -10,6 +10,11 @@ namespace ExtenderApp.ECS.Entities
     {
         private const int CurrentMaxRelationTypes = 64;
 
+        /// <summary>
+        /// 注册锁：不同泛型类型的静态构造可能在不同线程并发首次触发，注册列表的写入须串行化。
+        /// </summary>
+        private static readonly object RegisterLock = new();
+
         private static List<RelationTypeCache> relationTypes = new(CurrentMaxRelationTypes);
 
         /// <summary>
@@ -66,11 +71,14 @@ namespace ExtenderApp.ECS.Entities
             {
                 // 索引从 1 开始分配（0 保留给 Empty），与 ComponentRegistry 语义对齐；
                 // RelationMask 为 64 位位图，位 0..63 可用，因此真实类型最多 63 个（索引 1..63）。
-                if (relationTypes.Count >= CurrentMaxRelationTypes - 1)
-                    throw new InvalidOperationException($"关系类型数量已超出上限 {CurrentMaxRelationTypes - 1}，无法注册 {typeof(T).Name}。");
+                lock (RegisterLock)
+                {
+                    if (relationTypes.Count >= CurrentMaxRelationTypes - 1)
+                        throw new InvalidOperationException($"关系类型数量已超出上限 {CurrentMaxRelationTypes - 1}，无法注册 {typeof(T).Name}。");
 
-                relationTypes.Add(this);
-                index = (ushort)relationTypes.Count;
+                    relationTypes.Add(this);
+                    index = (ushort)relationTypes.Count;
+                }
             }
         }
     }

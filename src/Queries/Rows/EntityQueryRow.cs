@@ -3,7 +3,7 @@ using ExtenderApp.ECS.Accessors;
 namespace ExtenderApp.ECS.Queries
 {
     /// <summary>
-    /// µ¥ĞĞ²éÑ¯½á¹û£ºÒ»ÁĞÊµÌåÓëÒ»ÁĞ T1 ×é¼ş£»foreach °´Öµ½â¹¹ÇëÓÃ <see cref="Deconstruct" />£¬ĞèÒª <see cref="RefRW{T}" /> ÇëÓÃ <see cref="Deconstruct" />¡£
+    /// å•è¡ŒæŸ¥è¯¢ç»“æœï¼šä¸€åˆ—å®ä½“ä¸ä¸€åˆ— T1 ç»„ä»¶ï¼›foreach æŒ‰å€¼è§£æ„è¯·ç”¨ <see cref="Deconstruct" />ï¼Œéœ€è¦ <see cref="RefRW{T}" /> è¯·ç”¨ <see cref="Deconstruct" />ã€‚
     /// </summary>
     public readonly struct EntityQueryRow<T1>
     {
@@ -11,7 +11,7 @@ namespace ExtenderApp.ECS.Queries
         private readonly RefRW<T1> _item1;
 
         /// <summary>
-        /// ÓÉĞĞÃ¶¾ÙÆ÷¹¹Ôì£¬°ó¶¨µ±Ç°ÊµÌåÓë T1 ÁĞµÄ¿ÉĞ´ÒıÓÃ¡£
+        /// ç”±è¡Œæšä¸¾å™¨æ„é€ ï¼Œç»‘å®šå½“å‰å®ä½“ä¸ T1 åˆ—çš„å¯å†™å¼•ç”¨ã€‚
         /// </summary>
         internal EntityQueryRow(Entity entity, RefRW<T1> item1)
         {
@@ -20,12 +20,12 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö T1 ÁĞµÄ <see cref="RefRW{T}" />¡£
+        /// è§£æ„å‡º T1 åˆ—çš„ <see cref="RefRW{T}" />ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1) => item1 = _item1;
 
         /// <summary>
-        /// ½â¹¹³ö T1 ÁĞµÄ <see cref="RefRW{T}" /> Óëµ±Ç°ÊµÌå¡£
+        /// è§£æ„å‡º T1 åˆ—çš„ <see cref="RefRW{T}" /> ä¸å½“å‰å®ä½“ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out Entity entity)
         {
@@ -45,7 +45,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// Ë«ÁĞ×é¼şÓëÒ»ÁĞÊµÌåµÄ²éÑ¯ĞĞ£»Ö§³Ö <c>foreach ((T1, T2) in query)</c> µÈÔª×é±éÀú¡£
+    /// åŒåˆ—ç»„ä»¶ä¸ä¸€åˆ—å®ä½“çš„æŸ¥è¯¢è¡Œï¼›æ”¯æŒ <c>foreach ((T1, T2) in query)</c> ç­‰å…ƒç»„éå†ã€‚
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2>
     {
@@ -54,7 +54,7 @@ namespace ExtenderApp.ECS.Queries
         private readonly RefRW<T2> _item2;
 
         /// <summary>
-        /// ÓÉĞĞÃ¶¾ÙÆ÷¹¹Ôì£¬°ó¶¨µ±Ç°ÊµÌåÓë¸÷ÁĞ¿ÉĞ´ÒıÓÃ¡£
+        /// ç”±è¡Œæšä¸¾å™¨æ„é€ ï¼Œç»‘å®šå½“å‰å®ä½“ä¸å„åˆ—å¯å†™å¼•ç”¨ã€‚
         /// </summary>
         internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2)
         {
@@ -64,7 +64,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" />¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" />ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2)
         {
@@ -73,7 +73,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" /> Óëµ±Ç°ÊµÌå¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" /> ä¸å½“å‰å®ä½“ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out Entity entity)
         {
@@ -102,7 +102,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ÈıÁĞ×é¼şÓëÒ»ÁĞÊµÌåµÄ²éÑ¯ĞĞ¡£
+    /// ä¸‰åˆ—ç»„ä»¶ä¸ä¸€åˆ—å®ä½“çš„æŸ¥è¯¢è¡Œã€‚
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2, T3>
     {
@@ -112,7 +112,7 @@ namespace ExtenderApp.ECS.Queries
         private readonly RefRW<T3> _item3;
 
         /// <summary>
-        /// ÓÉĞĞÃ¶¾ÙÆ÷¹¹Ôì£¬°ó¶¨µ±Ç°ÊµÌåÓë¸÷ÁĞ¿ÉĞ´ÒıÓÃ¡£
+        /// ç”±è¡Œæšä¸¾å™¨æ„é€ ï¼Œç»‘å®šå½“å‰å®ä½“ä¸å„åˆ—å¯å†™å¼•ç”¨ã€‚
         /// </summary>
         internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2, RefRW<T3> item3)
         {
@@ -123,7 +123,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" />¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" />ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3)
         {
@@ -133,7 +133,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" /> Óëµ±Ç°ÊµÌå¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" /> ä¸å½“å‰å®ä½“ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out Entity entity)
         {
@@ -173,7 +173,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ËÄÁĞ×é¼şÓëÒ»ÁĞÊµÌåµÄ²éÑ¯ĞĞ¡£
+    /// å››åˆ—ç»„ä»¶ä¸ä¸€åˆ—å®ä½“çš„æŸ¥è¯¢è¡Œã€‚
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2, T3, T4>
     {
@@ -184,7 +184,7 @@ namespace ExtenderApp.ECS.Queries
         private readonly RefRW<T4> _item4;
 
         /// <summary>
-        /// ÓÉĞĞÃ¶¾ÙÆ÷¹¹Ôì£¬°ó¶¨µ±Ç°ÊµÌåÓë¸÷ÁĞ¿ÉĞ´ÒıÓÃ¡£
+        /// ç”±è¡Œæšä¸¾å™¨æ„é€ ï¼Œç»‘å®šå½“å‰å®ä½“ä¸å„åˆ—å¯å†™å¼•ç”¨ã€‚
         /// </summary>
         internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2, RefRW<T3> item3, RefRW<T4> item4)
         {
@@ -196,7 +196,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" />¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" />ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4)
         {
@@ -207,7 +207,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" /> Óëµ±Ç°ÊµÌå¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" /> ä¸å½“å‰å®ä½“ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out Entity entity)
         {
@@ -254,7 +254,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ÎåÁĞ×é¼şÓëÒ»ÁĞÊµÌåµÄ²éÑ¯ĞĞ¡£
+    /// äº”åˆ—ç»„ä»¶ä¸ä¸€åˆ—å®ä½“çš„æŸ¥è¯¢è¡Œã€‚
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2, T3, T4, T5>
     {
@@ -266,7 +266,7 @@ namespace ExtenderApp.ECS.Queries
         private readonly RefRW<T5> _item5;
 
         /// <summary>
-        /// ÓÉĞĞÃ¶¾ÙÆ÷¹¹Ôì£¬°ó¶¨µ±Ç°ÊµÌåÓë¸÷ÁĞ¿ÉĞ´ÒıÓÃ¡£
+        /// ç”±è¡Œæšä¸¾å™¨æ„é€ ï¼Œç»‘å®šå½“å‰å®ä½“ä¸å„åˆ—å¯å†™å¼•ç”¨ã€‚
         /// </summary>
         internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2, RefRW<T3> item3, RefRW<T4> item4, RefRW<T5> item5)
         {
@@ -279,7 +279,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" />¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" />ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5)
         {
@@ -291,7 +291,7 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// ½â¹¹³ö¸÷ÁĞµÄ <see cref="RefRW{T}" /> Óëµ±Ç°ÊµÌå¡£
+        /// è§£æ„å‡ºå„åˆ—çš„ <see cref="RefRW{T}" /> ä¸å½“å‰å®ä½“ã€‚
         /// </summary>
         public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out Entity entity)
         {

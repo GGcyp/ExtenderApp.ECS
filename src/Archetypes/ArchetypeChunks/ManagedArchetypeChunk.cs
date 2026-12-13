@@ -7,7 +7,7 @@ namespace ExtenderApp.ECS.Archetypes
     ///
     /// 说明：此实现使用托管数组作为底层存储并可从 <see cref="ArrayPool{T}" /> 获取缓冲区以减少分配开销。 它提供对单个组件的读写与引用访问，并实现块内交换与跨块复制等操作。
     /// </summary>
-    internal sealed class ManagedArchetTypeChunk<T> : ArchetypeChunk<T>
+    internal sealed class ManagedArchetypeChunk<T> : ArchetypeChunk<T>
     {
         /// <summary>
         /// 用于租用/归还数组的数组池引用（默认使用 <see cref="ArrayPool{T}.Shared" />）。
@@ -27,14 +27,14 @@ namespace ExtenderApp.ECS.Archetypes
         /// <summary>
         /// 使用共享数组池构造实例。
         /// </summary>
-        public ManagedArchetTypeChunk(ArchetypeChunkProvider<T> provider) : this(provider, ArrayPool<T>.Shared)
+        public ManagedArchetypeChunk(ArchetypeChunkProvider<T> provider) : this(provider, ArrayPool<T>.Shared)
         {
         }
 
         /// <summary>
         /// 构造函数：允许指定用于分配数组的 <see cref="ArrayPool{T}" />。 初始状态下内部数组为空数组，实际缓冲区在初始化时从池租用。
         /// </summary>
-        public ManagedArchetTypeChunk(ArchetypeChunkProvider<T> provider, ArrayPool<T> pool) : base(provider)
+        public ManagedArchetypeChunk(ArchetypeChunkProvider<T> provider, ArrayPool<T> pool) : base(provider)
         {
             _components = default!;
             _pool = pool;

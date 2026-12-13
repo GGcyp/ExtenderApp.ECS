@@ -93,8 +93,9 @@ namespace ExtenderApp.ECS.Archetypes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddEntity(Entity entity, out int globalIndex)
         {
-            Entities.AddToSegment(entity, null, out globalIndex);
             _svManager.IncrementStructureVersion();
+            Entities.StampVersion = _svManager.StructureVersion;
+            Entities.AddToSegment(entity, null, out globalIndex);
 
             int capacity = GetNextSize(Entities.Count - 1);
 
@@ -113,8 +114,10 @@ namespace ExtenderApp.ECS.Archetypes
         {
             if (handle != null)
                 handle.Manager = this;
-            Entities.AddToSegment(entity, handle, out globalIndex);
+
             _svManager.IncrementStructureVersion();
+            Entities.StampVersion = _svManager.StructureVersion;
+            Entities.AddToSegment(entity, handle, out globalIndex);
 
             int capacity = GetNextSize(Entities.Count - 1);
             for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
@@ -133,8 +136,9 @@ namespace ExtenderApp.ECS.Archetypes
             if (count == 0)
                 return;
 
-            Entities.AddToSegmentRange(entities, globalIndexSpan, count, out _);
             _svManager.IncrementStructureVersion(count);
+            Entities.StampVersion = _svManager.StructureVersion;
+            Entities.AddToSegmentRange(entities, globalIndexSpan, count, out _);
 
             for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
                 AddToColumns(columnIndex, count);
@@ -157,8 +161,9 @@ namespace ExtenderApp.ECS.Archetypes
                 if (handle != null)
                     handle.Manager = this;
 
-            Entities.AddToSegmentRange(entities, globalIndexSpan, handles, count, out _);
             _svManager.IncrementStructureVersion(count);
+            Entities.StampVersion = _svManager.StructureVersion;
+            Entities.AddToSegmentRange(entities, globalIndexSpan, handles, count, out _);
 
             for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
                 AddToColumns(columnIndex, count);
@@ -216,7 +221,7 @@ namespace ExtenderApp.ECS.Archetypes
                 return;
 
             ArchetypeChunk? chunk;
-            int capacity = GetNextSize(chunkList.Count - 1);
+            int capacity = GetNextSize(Math.Max(0, chunkList.Count - 1));
             if (chunkList.Count == 0)
             {
                 var provider = _archetypeChunkProviders[columnIndex];
@@ -229,20 +234,35 @@ namespace ExtenderApp.ECS.Archetypes
 
             while (chunk != null && count > 0)
             {
-                if (!chunk.TryAdds(count, out int addCount) || count != addCount)
+                chunk.TryAdds(count, out int addCount);
+                if (addCount <= 0)
                 {
-                    count = count - addCount;
-                    chunk.Version = _svManager.StructureVersion;
-                    if (chunk.Next == null)
-                    {
-                        capacity = GetNextSize(chunkList.Count);
-                        chunk = chunk.RentAndSetNext(capacity);
-                        chunkList.Add(chunk);
-                    }
-                    else
-                        chunk = chunk.Next;
+                    // 块已满：推进到下一块，无下一块则新建
+                    chunk = chunk.Next ?? RentNextColumnChunk(chunkList, ref capacity, ref chunk);
+                    continue;
+                }
+
+                chunk.Version = _svManager.StructureVersion;
+                count -= addCount;
+
+                if (count > 0)
+                {
+                    // 本块只能容纳部分请求：推进到下一块继续
+                    chunk = chunk.Next ?? RentNextColumnChunk(chunkList, ref capacity, ref chunk);
                 }
             }
+        }
+
+        /// <summary>
+        /// 在指定列的块列表尾部租用并链接一个新块（供批量列填充使用）。
+        /// </summary>
+        private ArchetypeChunk RentNextColumnChunk(ArchetypeChunkList chunkList, ref int capacity, ref ArchetypeChunk? previous)
+        {
+            capacity = GetNextSize(chunkList.Count);
+            ArchetypeChunk chunk = previous!.RentAndSetNext(capacity);
+            chunkList.Add(chunk);
+            previous = chunk;
+            return chunk;
         }
 
         #endregion Add
@@ -258,10 +278,10 @@ namespace ExtenderApp.ECS.Archetypes
         /// <returns>移除成功返回 true；否则返回 false。</returns>
         public bool TryRemove(int globalIndex, out ComponentHandle? removedHandle, out Entity changedEntity)
         {
+            _svManager.IncrementStructureVersion();
+            Entities.StampVersion = _svManager.StructureVersion;
             if (!Entities.TryRemoveFromSegment(globalIndex, out int localIndex, out var chunkIndex, out removedHandle, out changedEntity, out _))
                 return false;
-
-            _svManager.IncrementStructureVersion();
 
             for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
                 RemoveFromColumn(columnIndex, chunkIndex, localIndex);
@@ -289,10 +309,10 @@ namespace ExtenderApp.ECS.Archetypes
 
             try
             {
+                _svManager.IncrementStructureVersion(count);
+                Entities.StampVersion = _svManager.StructureVersion;
                 if (!Entities.TryRemoveFromSegmentRange(globalIndexs, localIndexSpan, chunkIndexSpan, removedHandles, changedEntities, changedHandles))
                     return false;
-
-                _svManager.IncrementStructureVersion(count);
 
                 for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
                     RemoveFromColumns(columnIndex, chunkIndexSpan, localIndexSpan);
@@ -324,10 +344,10 @@ namespace ExtenderApp.ECS.Archetypes
 
             try
             {
+                _svManager.IncrementStructureVersion(count);
+                Entities.StampVersion = _svManager.StructureVersion;
                 if (!Entities.TryRemoveFromSegmentRange(globalIndexs, localIndexSpan, chunkIndexSpan, changedEntities, changedHandles))
                     return false;
-
-                _svManager.IncrementStructureVersion(count);
 
                 for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
                     RemoveFromColumns(columnIndex, chunkIndexSpan, localIndexSpan);
@@ -499,6 +519,7 @@ namespace ExtenderApp.ECS.Archetypes
                 // 槽位复用时同样刷新归属与行号，防止句柄对象携带过期 GlobalIndex 导致读错行
                 handle.Manager = this;
                 handle.GlobalIndex = globalIndex;
+                handle.Entity = segment.Entities[localIndex];
                 return true;
             }
             return false;
@@ -572,6 +593,7 @@ namespace ExtenderApp.ECS.Archetypes
 
                 var oldChunk = oldChunkList[chunkIndex];
                 oldChunk.RemoveAt(localIndex);
+                oldChunk.Version = _svManager.StructureVersion;
                 columnIndex++;
             }
 
@@ -580,6 +602,7 @@ namespace ExtenderApp.ECS.Archetypes
             var handle = info.ComponentHandles[localIndex];
             //info.Remove(localIndex, out _, out entityRowSwapEntity, out _);
             //应该先从 Entities 移除行，避免 TryCopyTo 中的 TryFindLocalIndexForGlobalIndex 找到已被移除但尚未 swap-remove 的行导致数据不一致；但 Remove 后 info 就不能访问了，所以直接在 RemoveAt 里输出 entityRowSwapEntity（即被 swap-remove 挪到 oldGlobalIndex 行的实体），并在这里把 info.Remove 的输出参数改为 out _。
+            Entities.StampVersion = _svManager.StructureVersion;
             Entities.TryRemoveFromSegment(oldGlobalIndex, out _, out _, out _, out entityRowSwapEntity, out _);
 
             ref var newInfo = ref newManager.Entities.Span[newChunkIndex];

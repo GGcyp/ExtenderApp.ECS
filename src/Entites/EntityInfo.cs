@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 
 namespace ExtenderApp.ECS
 {
@@ -34,9 +34,9 @@ namespace ExtenderApp.ECS
         public Archetype? Archetype;
 
         /// <summary>
-        /// 获取一个值，指示当前实体信息是否为空或无效（Id==0 或 Version==0）。
+        /// 获取一个值，指示当前实体信息是否为空（槽位未分配或已回收）。 已回收槽位的 Id 会被清零；首代存活实体的 Version 为 0，不能以 Version 判空。
         /// </summary>
-        public bool IsEmpty => Id == 0 || Version == 0;
+        public bool IsEmpty => Id == 0;
 
         /// <summary>
         /// 使用指定 Id 与版本初始化实体信息。

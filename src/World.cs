@@ -4,7 +4,6 @@ using ExtenderApp.ECS.Components;
 using ExtenderApp.ECS.Entities;
 using ExtenderApp.ECS.Queries;
 using ExtenderApp.ECS.Systems;
-using ExtenderApp.ECS.Threading;
 using ExtenderApp.ECS.Worlds;
 
 namespace ExtenderApp.ECS
@@ -35,14 +34,14 @@ namespace ExtenderApp.ECS
         public string Name { get; }
 
         /// <summary>
+        /// 创建本 World 的线程 Id：World 与 <see cref="Abstract.SystemUpdateContext" /> 相关 API 仅允许在该线程调用。
+        /// </summary>
+        internal int OwnerThreadId { get; }
+
+        /// <summary>
         /// 构造时使用的选项（并行策略等）。
         /// </summary>
         public WorldOptions Options { get; }
-
-        static World()
-        {
-            MainThreadDetector.Initialize();
-        }
 
         public World() : this(DefaultWorldName, null)
         {
@@ -61,8 +60,9 @@ namespace ExtenderApp.ECS
             options ??= WorldOptions.Default;
             Options = options;
             Name = name;
+            OwnerThreadId = Environment.CurrentManagedThreadId;
             DestroyListenerManager = new();
-            EManager = new(DestroyListenerManager);
+            EManager = new(DestroyListenerManager, OwnerThreadId);
             SVManager = new();
 
             ArchetypeRepository = new();
@@ -89,7 +89,11 @@ namespace ExtenderApp.ECS
             CommandReader.ReadCommands();
         }
 
-        private void ThrowIfNotMainThread() => MainThreadDetector.ThrowIfNotMainThread();
+        internal void ThrowIfNotMainThread()
+        {
+            if (Environment.CurrentManagedThreadId != OwnerThreadId)
+                throw new InvalidOperationException("只能在创建 World 的线程调用该方法。");
+        }
 
         protected override void DisposeManagedResources()
         {

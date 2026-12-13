@@ -28,6 +28,11 @@ namespace ExtenderApp.ECS.Archetypes
         public int StartIndex;
 
         /// <summary>
+        /// 段上次被结构变更触碰时的世界结构版本（供 SkipUnchanged 按段跳过未变化数据）。
+        /// </summary>
+        public ulong Version;
+
+        /// <summary>
         /// 初始化 <see cref="ArchetypeEntitySegmentInfo" /> 的新实例。
         /// </summary>
         /// <param name="entities">实体数组。</param>

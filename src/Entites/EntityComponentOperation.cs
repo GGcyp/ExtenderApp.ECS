@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using ExtenderApp.ECS.Archetypes;
-using ExtenderApp.ECS.Threading;
 using ExtenderApp.ECS;
 
 namespace ExtenderApp.ECS.Entities
@@ -426,13 +425,18 @@ namespace ExtenderApp.ECS.Entities
                 var newIndex = newArchetype.AddEntity(_entity);
                 ChangedArchetype(newArchetype, newIndex);
                 newArchetype.TrySetRelationTarget(relationType, newIndex, target);
+                Entities.RelationIndex.AddChild(relationType.TypeIndex, target, _entity);
                 return this;
             }
 
             if (archetype.RelationTypes.On(relationType))
             {
                 // 原地改写目标值：同表内其他实体的关系目标不受影响
+                if (archetype.TryGetRelationTarget(relationType, archetypeIndex, out var oldTarget) && !oldTarget.IsEmpty)
+                    Entities.RelationIndex.RemoveChild(relationType.TypeIndex, oldTarget, _entity);
+
                 archetype.TrySetRelationTarget(relationType, archetypeIndex, target);
+                Entities.RelationIndex.AddChild(relationType.TypeIndex, target, _entity);
                 return this;
             }
 
@@ -443,6 +447,7 @@ namespace ExtenderApp.ECS.Entities
             var migratedIndex = migratedArchetype.AddEntity(_entity);
             ChangedArchetype(migratedArchetype, migratedIndex);
             migratedArchetype.TrySetRelationTarget(relationType, migratedIndex, target);
+            Entities.RelationIndex.AddChild(relationType.TypeIndex, target, _entity);
             return this;
         }
 
@@ -461,6 +466,9 @@ namespace ExtenderApp.ECS.Entities
 
             if (!archetype.RelationTypes.On(relationType))
                 return this;
+
+            if (archetype.TryGetRelationTarget(relationType, archetypeIndex, out var oldTarget) && !oldTarget.IsEmpty)
+                Entities.RelationIndex.RemoveChild(relationType.TypeIndex, oldTarget, _entity);
 
             var newRelationMask = archetype.RelationTypes;
             newRelationMask.Remove(relationType);
@@ -498,12 +506,19 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool TryGetArchetype(out Archetype? archetype, out int archetypeIndex)
         {
-            if (currentArchetype != null)
+            // 缓存命中前先校验实体仍位于缓存行上：实体可能已被其它操作迁移或销毁（尾部交换会改变行归属）。
+            if (currentArchetype != null &&
+                currentArchetypeIndex >= 0 &&
+                currentArchetype.TryGetEntityAt(currentArchetypeIndex, out var cachedEntity) &&
+                cachedEntity == _entity)
             {
                 archetype = currentArchetype;
                 archetypeIndex = currentArchetypeIndex;
                 return true;
             }
+
+            currentArchetype = null;
+            currentArchetypeIndex = -1;
 
             if (Entities.TryGetArchetype(_entity, out archetype, out archetypeIndex))
             {
@@ -532,7 +547,9 @@ namespace ExtenderApp.ECS.Entities
                     if (!changedEntity.IsEmpty)
                         Entities.TryChangedArchetypeIndex(changedEntity, currentArchetypeIndex);
                 }
-                else if (currentArchetype.TryRemoveEntity(currentArchetypeIndex, out changedEntity))
+                else if (currentArchetype.TryGetEntityAt(currentArchetypeIndex, out var rowEntity) &&
+                         rowEntity == _entity &&
+                         currentArchetype.TryRemoveEntity(currentArchetypeIndex, out changedEntity))
                 {
                     if (!changedEntity.IsEmpty)
                         Entities.TryChangedArchetypeIndex(changedEntity, currentArchetypeIndex);
@@ -553,6 +570,6 @@ namespace ExtenderApp.ECS.Entities
         /// 校验当前线程为主线程，否则抛出异常。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void ThrowIfNotMainThread() => MainThreadDetector.ThrowIfNotMainThread();
+        private void ThrowIfNotMainThread() => _world.ThrowIfNotMainThread();
     }
 }

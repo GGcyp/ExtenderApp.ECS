@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using ExtenderApp.ECS.Archetypes;
-using ExtenderApp.ECS.Threading;
 using ExtenderApp.ECS.Worlds;
 
 namespace ExtenderApp.ECS.Queries

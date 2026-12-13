@@ -151,15 +151,15 @@ namespace ExtenderApp.ECS.Archetypes
         {
             if (isSingle)
             {
-                return static (p) => new SingleManagerArchetTypeChunk<T>(p);
+                return static (p) => new SingleManagerArchetypeChunk<T>(p);
             }
             else if (typeof(T).IsValueType && !RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
-                return static (p) => new UnmanagedArchetTypeChunk<T>(p);
+                return static (p) => new UnmanagedArchetypeChunk<T>(p);
             }
             else
             {
-                return static (p) => new ManagedArchetTypeChunk<T>(p);
+                return static (p) => new ManagedArchetypeChunk<T>(p);
             }
         }
 

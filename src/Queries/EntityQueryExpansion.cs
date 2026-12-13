@@ -1,5 +1,4 @@
-﻿using ExtenderApp.ECS.Entities;
-using ExtenderApp.ECS.Threading;
+using ExtenderApp.ECS.Entities;
 
 namespace ExtenderApp.ECS.Queries
 {
@@ -16,15 +15,16 @@ namespace ExtenderApp.ECS.Queries
         /// <param name="entitiesManager">用于执行实体销毁的实体管理器。</param>
         /// <param name="query">要执行删除操作的查询（其 <see cref="EntityQueryCore" /> 提供匹配的 Archetype 段）。</param>
         /// <remarks>
-        /// - 要求：此方法必须在主线程调用（内部通过 <see cref="MainThreadDetector.ThrowIfNotMainThread" /> 校验）。
+        /// - 要求：此方法必须在创建 World 的线程调用（内部校验）。
         /// - 遍历顺序：对查询核心返回的每个 Archetype 段，从后向前遍历段和段内实体，这样在按尾部交换移除实体时不会影响尚未处理的实体索引。
         /// - 语义：方法直接调用 <see cref="EntityManager.DestroyEntity" /> 执行销毁操作，因此会触发所有与销毁相关的资源回收与迁移逻辑。
         /// - 性能与安全：此操作会进行结构性修改（移除实体），应避免在并行遍历期间调用；如需并发产生删除指令，请使用命令缓冲（EntityCommandBuffer）在工作线程记录命令并在主线程统一回放。
         /// </remarks>
         public static void DestroyEntitiesForQuery(this EntityManager entitiesManager, in EntityQuery query)
         {
-            // 强制校验主线程
-            MainThreadDetector.ThrowIfNotMainThread();
+            // 强制校验创建 World 的线程
+            if (Environment.CurrentManagedThreadId != entitiesManager.OwnerThreadId)
+                throw new InvalidOperationException("只能在创建 World 的线程调用该方法。");
 
             var current = query.Core.GetArchetypeSegmentHead();
 

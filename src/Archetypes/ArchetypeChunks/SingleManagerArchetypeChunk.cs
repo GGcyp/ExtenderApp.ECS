@@ -5,13 +5,13 @@ namespace ExtenderApp.ECS.Archetypes
     /// <summary>
     /// 单例托管堆块。用于存储单例托管组件（即每个组件类型仅有一个实例）的数据。 由于单例托管组件的特殊性（全局唯一、频繁访问），该块采用专门设计以优化性能和内存使用。 
     /// </summary>
-    internal sealed class SingleManagerArchetTypeChunk<T> : ArchetypeChunk<T>
+    internal sealed class SingleManagerArchetypeChunk<T> : ArchetypeChunk<T>
     {
         private T component;
 
         public override Span<T> Span => MemoryMarshal.CreateSpan(ref component, 1);
 
-        public SingleManagerArchetTypeChunk(ArchetypeChunkProvider<T> provider) : base(provider)
+        public SingleManagerArchetypeChunk(ArchetypeChunkProvider<T> provider) : base(provider)
         {
             component = default!;
         }

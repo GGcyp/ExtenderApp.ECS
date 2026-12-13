@@ -20,7 +20,7 @@ namespace ExtenderApp.ECS
         {
             ThrowIfNotMainThread();
             if (mask.IsEmpty)
-                throw new ArgumentNullException(nameof(mask));
+                throw new ArgumentException("组件掩码不能为空；无组件实体请使用 CreateEntity()。", nameof(mask));
 
             Archetype archetype = AManager.GetOrCreateArchetype(mask);
             return EManager.CreateEntity(archetype);
@@ -318,7 +318,7 @@ namespace ExtenderApp.ECS
             if (EManager.TryGetArchetype(entity, out var archetype, out int archetypeIndex) &&
                (archetype?.TryGetComponentHandle(archetypeIndex, out var handle) ?? false))
             {
-                return new(handle);
+                return new(handle, OwnerThreadId);
             }
 
             throw new Exception("未找到实体的组件句柄，可能实体无效或已销毁。");

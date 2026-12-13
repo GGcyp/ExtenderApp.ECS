@@ -164,8 +164,8 @@ namespace ExtenderApp.ECS.Abstract
         /// <returns>按目标过滤后的实体枚举器。</returns>
         public RelationTargetEntityEnumerator GetEntitiesWithRelation(RelationType relationType, Entity target)
         {
-            EntityQueryDesc desc = new(ComponentMask.Empty, ComponentMask.Empty, ComponentMask.Empty, ComponentMask.Empty, new RelationMask(relationType));
-            return _entityQueryManager.GetOrCreateQuery(desc).Core.GetRelationTargetEntityEnumerator(relationType, target);
+            _entityManager.RelationIndex.TryGetChildren(relationType.TypeIndex, target, out var children);
+            return new(children);
         }
 
         /// <summary>
@@ -508,22 +508,23 @@ namespace ExtenderApp.ECS.Abstract
         #region EntityComponentLookup
 
         /// <summary>
-        /// 尝试获取指定实体的组件句柄，若实体有效且未销毁，则返回 true 并输出对应的 <see cref="EntityComponentLookup" />；否则抛出异常。
+        /// 尝试获取指定实体的组件句柄：实体有效时返回 true 并输出对应的 <see cref="EntityComponentLookup" />；实体无效或已销毁时返回 false。
         /// </summary>
         /// <param name="entity">指定的实体</param>
         /// <param name="lookup">输出的组件句柄</param>
-        /// <returns>如果成功获取组件句柄则返回 true，否则抛出异常</returns>
+        /// <returns>成功获取组件句柄返回 true；实体无效或已销毁返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool TryGetLookup(Entity entity, out EntityComponentLookup lookup)
         {
             if (_entityManager.TryGetArchetype(entity, out var archetype, out int archetypeIndex) &&
                (archetype?.TryGetComponentHandle(archetypeIndex, out var handle) ?? false))
             {
-                lookup = new(handle);
+                lookup = new(handle, _entityManager.OwnerThreadId);
                 return true;
             }
 
-            throw new Exception("未找到实体的组件句柄，可能实体无效或已销毁。");
+            lookup = default;
+            return false;
         }
 
         #endregion EntityComponentLookup

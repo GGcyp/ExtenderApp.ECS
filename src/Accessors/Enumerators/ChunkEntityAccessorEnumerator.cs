@@ -10,6 +10,7 @@ namespace ExtenderApp.ECS.Accessors
     {
         private readonly ArchetypeEntitySegmentInfoList _list;
         private readonly int _count;
+        private readonly ulong _version;
         private int _segmentIndex;
 
         /// <summary>
@@ -60,6 +61,17 @@ namespace ExtenderApp.ECS.Accessors
         }
 
         /// <summary>
+        /// 使用指定的实体段列表初始化枚举器，并跳过上次触碰版本小于 <paramref name="version" /> 的段（0 表示不跳过）。
+        /// </summary>
+        internal ChunkEntityAccessorEnumerator(ArchetypeEntitySegmentInfoList segmentInfoList, ulong version)
+        {
+            _list = segmentInfoList;
+            _count = segmentInfoList.Count;
+            _version = version;
+            _segmentIndex = 0;
+        }
+
+        /// <summary>
         /// 使用指定的实体段列表初始化枚举器。
         /// </summary>
         /// <param name="segmentInfoList">要遍历的实体段列表；若为 null 则表示空集合。</param>
@@ -68,6 +80,7 @@ namespace ExtenderApp.ECS.Accessors
         {
             _list = segmentInfoList;
             _count = count <= 0 ? segmentInfoList.Count : count;
+            _version = 0;
             _segmentIndex = 0;
         }
 
@@ -77,6 +90,7 @@ namespace ExtenderApp.ECS.Accessors
         internal ChunkEntityAccessorEnumerator(ArchetypeEntitySegmentInfoList segmentInfoList, int startSegmentIndex, int segmentSpan)
         {
             _list = segmentInfoList;
+            _version = 0;
             _segmentIndex = startSegmentIndex;
             int end = segmentSpan <= 0 ? segmentInfoList.Count : startSegmentIndex + segmentSpan;
             _count = end < segmentInfoList.Count ? end : segmentInfoList.Count;
@@ -94,7 +108,7 @@ namespace ExtenderApp.ECS.Accessors
                     return false;
 
                 var segmentInfo = _list[_segmentIndex];
-                if (segmentInfo.Count > 0)
+                if (segmentInfo.Count > 0 && (_version == 0 || segmentInfo.Version >= _version))
                 {
                     Current = new(segmentInfo);
                     _segmentIndex++;

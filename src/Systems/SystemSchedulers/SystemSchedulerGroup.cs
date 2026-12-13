@@ -31,6 +31,11 @@ namespace ExtenderApp.ECS.Systems
         public string Name { get; }
 
         /// <summary>
+        /// 组是否已启动（OnStart 完成）。
+        /// </summary>
+        private bool _started;
+
+        /// <summary>
         /// 构造函数，初始化调度组名称
         /// </summary>
         /// <param name="name">调度组名称</param>
@@ -55,7 +60,8 @@ namespace ExtenderApp.ECS.Systems
             system.SetJobManager(parallelScheduler);
             SystemCreateContext systemCreateContext = new(world);
             system.OnCreate(ref systemCreateContext);
-            system.OnStart();
+            if (_started)
+                system.OnStart();
         }
 
         /// <summary>
@@ -76,6 +82,7 @@ namespace ExtenderApp.ECS.Systems
             {
                 group.SetJobManager(parallelScheduler);
             }
+
         }
 
         /// <summary>
@@ -112,6 +119,8 @@ namespace ExtenderApp.ECS.Systems
             {
                 group.OnStart();
             }
+
+            _started = true;
         }
 
         /// <summary>
@@ -151,6 +160,8 @@ namespace ExtenderApp.ECS.Systems
             {
                 group.OnStop();
             }
+
+            _started = false;
         }
 
         /// <summary>

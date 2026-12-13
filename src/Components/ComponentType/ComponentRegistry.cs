@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 
 namespace ExtenderApp.ECS.Components
@@ -9,9 +9,14 @@ namespace ExtenderApp.ECS.Components
     internal static class ComponentRegistry
     {
         /// <summary>
-        /// 当前支持的最大组件类型容量（初始化容量）。
+        /// 组件掩码共 512 位，索引 0 保留给 Empty，因此真实组件类型最多 511 个。
         /// </summary>
         private const int CurrentMaxComponentTypes = 512;
+
+        /// <summary>
+        /// 注册锁：不同泛型类型的静态构造可能在不同线程并发首次触发，注册列表的写入须串行化。
+        /// </summary>
+        private static readonly object RegisterLock = new();
 
         /// <summary>
         /// 组件类型缓存列表。 列表下标与组件类型索引存在对应关系（注意该实现索引从 1 开始分配）。
@@ -126,8 +131,15 @@ namespace ExtenderApp.ECS.Components
             /// </summary>
             public ComponentTypeCache()
             {
-                componentTypes.Add(this);
-                index = (ushort)componentTypes.Count;
+                lock (RegisterLock)
+                {
+                    if (componentTypes.Count >= CurrentMaxComponentTypes - 1)
+                        throw new InvalidOperationException($"组件类型数量已超出上限 {CurrentMaxComponentTypes - 1}，无法注册 {typeof(T).Name}。");
+
+                    componentTypes.Add(this);
+                    index = (ushort)componentTypes.Count;
+                }
+
                 IsEmptyComponent = IsEmptyStruct();
             }
 

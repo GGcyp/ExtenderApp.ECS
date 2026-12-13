@@ -1,69 +1,74 @@
 namespace ExtenderApp.ECS.Components
 {
     /// <summary>
-    /// ¹²Ïí×é¼şÀàĞÍ×¢²á±í£¨¿ò¼ÜÄÚ²¿Ê¹ÓÃ£©¡£
-    /// ¹ÜÀí±»±ê¼ÇÎª¡°¹²Ïí¡±µÄ×é¼şÀàĞÍµÄÔªÊı¾İ²¢ÎªÆä·ÖÅäÎ¨Ò»µÄÀàĞÍË÷Òı¡£
-    /// ÕâĞ©Ë÷Òı¿ÉÓÃÓÚ¿ìËÙ±È½Ï¡¢¹şÏ£¡¢Î»ÑÚÂë¶¨Î»ÒÔ¼°µ÷ÊÔÊä³ö¡£
+    /// å…±äº«ç»„ä»¶ç±»å‹æ³¨å†Œè¡¨ï¼ˆæ¡†æ¶å†…éƒ¨ä½¿ç”¨ï¼‰ã€‚
+    /// ç®¡ç†è¢«æ ‡è®°ä¸ºâ€œå…±äº«â€çš„ç»„ä»¶ç±»å‹çš„å…ƒæ•°æ®å¹¶ä¸ºå…¶åˆ†é…å”¯ä¸€çš„ç±»å‹ç´¢å¼•ã€‚
+    /// è¿™äº›ç´¢å¼•å¯ç”¨äºå¿«é€Ÿæ¯”è¾ƒã€å“ˆå¸Œã€ä½æ©ç å®šä½ä»¥åŠè°ƒè¯•è¾“å‡ºã€‚
     ///
-    /// ËµÃ÷£º±¾ÀàĞÍÎª internal£¬½ö¹©¿ò¼ÜÄÚ²¿ÔÚ¹¹½¨ SharedComponentMask »ò¹ÜÀí¹²Ïí¶ÔÏóÊ±Ê¹ÓÃ¡£
-    /// ¶ÔÓÚ¹²Ïí×é¼şÊÇÖµÀàĞÍ»¹ÊÇÒıÓÃÀàĞÍµÄÔ¼ÊøÓÉÉÏ²ãÊ¹ÓÃÔ¼¶¨¾ö¶¨£¬±¾×¢²á±í½ö¸ºÔğ·ÖÅäÓë»º´æÔªÊı¾İ¡£
+    /// è¯´æ˜ï¼šæœ¬ç±»å‹ä¸º internalï¼Œä»…ä¾›æ¡†æ¶å†…éƒ¨åœ¨æ„å»º SharedComponentMask æˆ–ç®¡ç†å…±äº«å¯¹è±¡æ—¶ä½¿ç”¨ã€‚
+    /// å¯¹äºå…±äº«ç»„ä»¶æ˜¯å€¼ç±»å‹è¿˜æ˜¯å¼•ç”¨ç±»å‹çš„çº¦æŸç”±ä¸Šå±‚ä½¿ç”¨çº¦å®šå†³å®šï¼Œæœ¬æ³¨å†Œè¡¨ä»…è´Ÿè´£åˆ†é…ä¸ç¼“å­˜å…ƒæ•°æ®ã€‚
     /// </summary>
     internal static class SharedComponentRegistry
     {
-        // Ã¿¶Î 64 Î»
+        // æ¯æ®µ 64 ä½
         internal const int SegmentBits = 64;
 
-        // Ê¹ÓÃ 4 ¶Î£¬Ö§³Ö×î¶à 256 ¸ö¹²ÏíÀàĞÍ
+        // ä½¿ç”¨ 4 æ®µï¼Œæ”¯æŒæœ€å¤š 256 ä¸ªå…±äº«ç±»å‹
         internal const int SegmentCount = 4;
 
         internal const int MaxSharedCount = SegmentBits * SegmentCount;
         internal const int IndexShift = 6;
         internal const int SegmentMask = SegmentBits - 1;
 
-        // ÄÚ²¿»º´æµÄ¹²ÏíÀàĞÍÁĞ±í£¨Ë÷Òı´Ó 1 ¿ªÊ¼·ÖÅä£©
+        // å†…éƒ¨ç¼“å­˜çš„å…±äº«ç±»å‹åˆ—è¡¨ï¼ˆç´¢å¼•ä» 1 å¼€å§‹åˆ†é…ï¼‰
         private static readonly List<SharedTypeCache> _sharedTypes = new();
 
         /// <summary>
-        /// »ñÈ¡»ò´´½¨¶ÔÓ¦ÓÚÀàĞÍ T1 µÄ <see cref="SharedComponentType"/> ±êÊ¶¡£
-        /// Ê×´Î·ÃÎÊÊ±»áÔÚÄÚ²¿»º´æÁĞ±íÖĞ×¢²á²¢·ÖÅäÎ¨Ò»Ë÷Òı¡£
+        /// æ³¨å†Œé”ï¼šä¸åŒæ³›å‹ç±»å‹çš„é™æ€æ„é€ å¯èƒ½åœ¨ä¸åŒçº¿ç¨‹å¹¶å‘é¦–æ¬¡è§¦å‘ï¼Œæ³¨å†Œåˆ—è¡¨çš„å†™å…¥é¡»ä¸²è¡ŒåŒ–ã€‚
         /// </summary>
-        /// <typeparam name="T">¹²Ïí×é¼şµÄÀàĞÍ£¨¾ßÌåÎªÖµÀàĞÍ»òÒıÓÃÀàĞÍÓÉÉÏ²ãÔ¼¶¨£©¡£</typeparam>
+        private static readonly object RegisterLock = new();
+
+        /// <summary>
+        /// è·å–æˆ–åˆ›å»ºå¯¹åº”äºç±»å‹ T1 çš„ <see cref="SharedComponentType"/> æ ‡è¯†ã€‚
+        /// é¦–æ¬¡è®¿é—®æ—¶ä¼šåœ¨å†…éƒ¨ç¼“å­˜åˆ—è¡¨ä¸­æ³¨å†Œå¹¶åˆ†é…å”¯ä¸€ç´¢å¼•ã€‚
+        /// </summary>
+        /// <typeparam name="T">å…±äº«ç»„ä»¶çš„ç±»å‹ï¼ˆå…·ä½“ä¸ºå€¼ç±»å‹æˆ–å¼•ç”¨ç±»å‹ç”±ä¸Šå±‚çº¦å®šï¼‰ã€‚</typeparam>
         public static SharedComponentType GetOrCreate<T>()
             => new(SharedTypeCache<T>.Instance);
 
         /// <summary>
-        /// °´ÒÑ·ÖÅäµÄË÷Òı»ñÈ¡¹²ÏíÀàĞÍ±êÊ¶£¨ÄÚ²¿Ê¹ÓÃ£©¡£Ë÷Òı´Ó 1 ¿ªÊ¼¡£
+        /// æŒ‰å·²åˆ†é…çš„ç´¢å¼•è·å–å…±äº«ç±»å‹æ ‡è¯†ï¼ˆå†…éƒ¨ä½¿ç”¨ï¼‰ã€‚ç´¢å¼•ä» 1 å¼€å§‹ã€‚
         /// </summary>
-        /// <param name="index">ÀàĞÍË÷Òı¡£</param>
+        /// <param name="index">ç±»å‹ç´¢å¼•ã€‚</param>
         internal static SharedComponentType GetSharedType(int index) => new(_sharedTypes[index - 1]);
 
         /// <summary>
-        /// »º´æ»ùÀà£º·â×°¹²ÏíÀàĞÍµÄË÷Òı¡¢Ãû³ÆÓëÔËĞĞÊ± Type ĞÅÏ¢¡£
-        /// ¾ßÌåÀàĞÍÓÉ·ºĞÍ×ÓÀàÔÚÊ×´Î·ÃÎÊÊ±´´½¨²¢×¢²áµ½ÁĞ±íÖĞ¡£
+        /// ç¼“å­˜åŸºç±»ï¼šå°è£…å…±äº«ç±»å‹çš„ç´¢å¼•ã€åç§°ä¸è¿è¡Œæ—¶ Type ä¿¡æ¯ã€‚
+        /// å…·ä½“ç±»å‹ç”±æ³›å‹å­ç±»åœ¨é¦–æ¬¡è®¿é—®æ—¶åˆ›å»ºå¹¶æ³¨å†Œåˆ°åˆ—è¡¨ä¸­ã€‚
         /// </summary>
         public abstract class SharedTypeCache
         {
             /// <summary>
-            /// Î¨Ò»·ÖÅäµÄÀàĞÍË÷Òı£¨´Ó 1 ¿ªÊ¼£©¡£
+            /// å”¯ä¸€åˆ†é…çš„ç±»å‹ç´¢å¼•ï¼ˆä» 1 å¼€å§‹ï¼‰ã€‚
             /// </summary>
             public abstract ushort Index { get; }
 
             /// <summary>
-            /// ÀàĞÍÃû³Æ£¨½öÓÃÓÚµ÷ÊÔÊä³ö£©¡£
+            /// ç±»å‹åç§°ï¼ˆä»…ç”¨äºè°ƒè¯•è¾“å‡ºï¼‰ã€‚
             /// </summary>
             public abstract string Name { get; }
 
             /// <summary>
-            /// ÔËĞĞÊ±µÄ Type ÊµÀı¡£
+            /// è¿è¡Œæ—¶çš„ Type å®ä¾‹ã€‚
             /// </summary>
             public abstract Type TypeInstance { get; }
         }
 
         /// <summary>
-        /// ·ºĞÍ»º´æÊµÏÖ£ºÕë¶ÔÃ¿¸öÀàĞÍ T1 ·ÖÅäÎ¨Ò»Ë÷Òı²¢»º´æÔªÊı¾İ¡£
-        /// ÔÚ¹¹ÔìÊ±»á½«×ÔÉí¼ÓÈëµ½ <see cref="_sharedTypes"/> ÁĞ±í£¬´Ó¶øÍê³ÉË÷Òı·ÖÅä¡£
+        /// æ³›å‹ç¼“å­˜å®ç°ï¼šé’ˆå¯¹æ¯ä¸ªç±»å‹ T1 åˆ†é…å”¯ä¸€ç´¢å¼•å¹¶ç¼“å­˜å…ƒæ•°æ®ã€‚
+        /// åœ¨æ„é€ æ—¶ä¼šå°†è‡ªèº«åŠ å…¥åˆ° <see cref="_sharedTypes"/> åˆ—è¡¨ï¼Œä»è€Œå®Œæˆç´¢å¼•åˆ†é…ã€‚
         /// </summary>
-        /// <typeparam name="T">¹²Ïí×é¼şµÄ¾ßÌåÀàĞÍ¡£</typeparam>
+        /// <typeparam name="T">å…±äº«ç»„ä»¶çš„å…·ä½“ç±»å‹ã€‚</typeparam>
         private sealed class SharedTypeCache<T> : SharedTypeCache
         {
             public static readonly SharedTypeCache<T> Instance = new SharedTypeCache<T>();
@@ -78,8 +83,14 @@ namespace ExtenderApp.ECS.Components
 
             public SharedTypeCache()
             {
-                _sharedTypes.Add(this);
-                _index = (ushort)_sharedTypes.Count;
+                lock (RegisterLock)
+                {
+                    if (_sharedTypes.Count >= MaxSharedCount)
+                        throw new InvalidOperationException($"å…±äº«ç»„ä»¶ç±»å‹æ•°é‡å·²è¶…å‡ºä¸Šé™ {MaxSharedCount}ï¼Œæ— æ³•æ³¨å†Œ {typeof(T).Name}ã€‚");
+
+                    _sharedTypes.Add(this);
+                    _index = (ushort)_sharedTypes.Count;
+                }
             }
         }
     }

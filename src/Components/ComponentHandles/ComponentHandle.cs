@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Archetypes;
+using ExtenderApp.ECS.Archetypes;
 
 namespace ExtenderApp.ECS.Components
 {
@@ -28,6 +28,16 @@ namespace ExtenderApp.ECS.Components
         public ComponentMask ComponentTypes;
 
         /// <summary>
+        /// 当前句柄对应行的实体句柄，读取时用于校验行归属未被其它实体占用。
+        /// </summary>
+        public Entity Entity;
+
+        /// <summary>
+        /// 句柄代数：每次归还对象池时递增，使持有旧 lookup 的调用方在句柄对象被其它行复用时校验失败。
+        /// </summary>
+        internal long Generation;
+
+        /// <summary>
         /// 初始化 <see cref="ComponentHandle" /> 的新实例。
         /// </summary>
         /// <param name="pool"> 句柄池实例。 </param>
@@ -45,7 +55,8 @@ namespace ExtenderApp.ECS.Components
         /// <param name="component"> 要写入的组件值。 </param>
         public void SetComponent<T>(T component)
         {
-            if (ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
+            if (TryValidateRow() &&
+                ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
                 Manager.TryFindChunkForGlobalIndex(position, GlobalIndex, out var chunk, out int localIndex) &&
                 chunk is ArchetypeChunk<T> c)
             {
@@ -63,7 +74,8 @@ namespace ExtenderApp.ECS.Components
         /// <returns> 组件值。 </returns>
         public T GetComponent<T>()
         {
-            if (ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
+            if (TryValidateRow() &&
+                ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
                 Manager.TryFindChunkForGlobalIndex(position, GlobalIndex, out var chunk, out int localIndex) &&
                 chunk is ArchetypeChunk<T> c)
             {
@@ -71,7 +83,19 @@ namespace ExtenderApp.ECS.Components
             }
 
             ThrowInvalidComponentType<T>();
-            return default;
+            return default!;
+        }
+
+        /// <summary>
+        /// 校验当前句柄指向的行仍属于其记录的实体（实体可能已被销毁或行被其它实体占用）。
+        /// </summary>
+        private bool TryValidateRow()
+        {
+            if (Manager == null || GlobalIndex < 0)
+                return false;
+
+            return Manager.Entities.TryFindLocalIndexForGlobalIndex(GlobalIndex, out var localIndex, out var chunkIndex) &&
+                   Manager.Entities.Span[chunkIndex].Entities[localIndex] == Entity;
         }
 
         /// <summary>
@@ -81,6 +105,8 @@ namespace ExtenderApp.ECS.Components
         {
             Manager = default!;
             GlobalIndex = -1;
+            Entity = default;
+            Generation++;
             _pool.Return(this);
         }
 

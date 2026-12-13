@@ -218,6 +218,19 @@ namespace ExtenderApp.ECS.Commands
                             break;
                         }
 
+                    case EntityCommandType.ModifyComponent:
+                        {
+                            int dataLen = head.DataLength;
+                            if (offset + dataLen > span.Length)
+                                return;
+
+                            var mask = MemoryMarshal.Read<ComponentMask>(span.Slice(offset, dataLen));
+                            ApplyModifyComponent(target, mask);
+
+                            offset += dataLen;
+                            break;
+                        }
+
                     default:
                         return;
                 }
@@ -287,17 +300,26 @@ namespace ExtenderApp.ECS.Commands
 
             if (newMask.IsEmpty)
             {
-                if (archetype.TryRemoveEntity(archetypeIndex, out changedEntity) &&
-                    !changedEntity.IsEmpty)
+                if (archetype.RelationTypes.IsEmpty)
                 {
-                    _entityManager.TryChangedArchetypeIndex(changedEntity, archetypeIndex);
+                    if (archetype.TryRemoveEntity(archetypeIndex, out changedEntity) &&
+                        !changedEntity.IsEmpty)
+                    {
+                        _entityManager.TryChangedArchetypeIndex(changedEntity, archetypeIndex);
+                    }
+
+                    _entityManager.TryChangedArchetype(target, null, -1);
+                    return;
                 }
 
-                _entityManager.TryChangedArchetype(target, null, -1);
+                // 组件清空但关系仍存在时，迁移到纯关系 Archetype，避免静默丢失关系
+                var relationOnlyArchetype = _archetypeManager.GetOrCreateArchetype(newMask, archetype.RelationTypes);
+                var relationOnlyIndex = relationOnlyArchetype.AddEntity(target);
+                FinishArchetypeMigrationAfterReserveSlot(target, archetype, archetypeIndex, relationOnlyArchetype, relationOnlyIndex);
                 return;
             }
 
-            var newArchetype = _archetypeManager.GetOrCreateArchetype(newMask);
+            var newArchetype = _archetypeManager.GetOrCreateArchetype(newMask, archetype.RelationTypes);
             var newIndex = newArchetype.AddEntity(target);
             FinishArchetypeMigrationAfterReserveSlot(target, archetype, archetypeIndex, newArchetype, newIndex);
         }
@@ -312,15 +334,17 @@ namespace ExtenderApp.ECS.Commands
                 return;
 
             ComponentMask newMask = new(ct);
+            RelationMask relationMask = default;
             if (_entityManager.TryGetArchetype(target, out var archetype, out var archetypeIndex) &&
                 archetype != null)
             {
                 newMask.SetComponents(archetype.ComponentMask);
+                relationMask = archetype.RelationTypes;
                 if (newMask == archetype.ComponentMask)
                     return;
             }
 
-            var newArchetype = _archetypeManager.GetOrCreateArchetype(newMask);
+            var newArchetype = _archetypeManager.GetOrCreateArchetype(newMask, relationMask);
             var newIndex = newArchetype.AddEntity(target);
             FinishArchetypeMigrationAfterReserveSlot(target, archetype, archetypeIndex, newArchetype, newIndex);
         }
@@ -339,10 +363,12 @@ namespace ExtenderApp.ECS.Commands
                 return;
 
             ComponentMask newMask = new(ct);
+            RelationMask relationMask = default;
             if (_entityManager.TryGetArchetype(target, out var archetype, out var archetypeIndex) &&
                 archetype != null)
             {
                 newMask.SetComponents(archetype.ComponentMask);
+                relationMask = archetype.RelationTypes;
                 if (newMask == archetype.ComponentMask)
                 {
                     if (dataSize > 0 &&
@@ -355,7 +381,7 @@ namespace ExtenderApp.ECS.Commands
                 }
             }
 
-            var newArchetype = _archetypeManager.GetOrCreateArchetype(newMask);
+            var newArchetype = _archetypeManager.GetOrCreateArchetype(newMask, relationMask);
             var newIndex = newArchetype.AddEntity(target);
             FinishArchetypeMigrationAfterReserveSlot(target, archetype, archetypeIndex, newArchetype, newIndex);
 
@@ -374,9 +400,16 @@ namespace ExtenderApp.ECS.Commands
             if (target.IsVirtual && !TryAccessRealityEntity(target, out target, true))
                 return;
 
-            var newArchetype = _archetypeManager.GetOrCreateArchetype(mask);
+            // 迁移时保留实体既有关系类型，避免 Modify 静默丢失关系
+            RelationMask relationMask = default;
+            if (_entityManager.TryGetArchetype(target, out var oldArchetype, out var oldArchetypeIndex) &&
+                oldArchetype != null)
+            {
+                relationMask = oldArchetype.RelationTypes;
+            }
+
+            var newArchetype = _archetypeManager.GetOrCreateArchetype(mask, relationMask);
             var newIndex = newArchetype.AddEntity(target);
-            _entityManager.TryGetArchetype(target, out var oldArchetype, out var oldArchetypeIndex);
             FinishArchetypeMigrationAfterReserveSlot(target, oldArchetype, oldArchetypeIndex, newArchetype, newIndex);
         }
 
