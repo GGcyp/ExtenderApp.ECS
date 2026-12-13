@@ -27,6 +27,18 @@ public sealed class WorldBatchEntityTests
     }
 
     [Fact]
+    public void CreateEntity_ArrayOverload_CreatesBatchNotComponent()
+    {
+        using var world = new World();
+        var batch = new Entity[3];
+        world.CreateEntity(batch);
+
+        Assert.Equal(3, world.GetEntityCount());
+        foreach (var e in batch)
+            Assert.True(world.EManager.IsAlive(e));
+    }
+
+    [Fact]
     public void CreateEntity_BatchPlusSingles_QueryCountMatches()
     {
         using var world = new World();

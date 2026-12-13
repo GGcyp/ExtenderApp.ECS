@@ -15,6 +15,9 @@ namespace ExtenderApp.ECS.Queries
             typeof(EntityQueryRow<,,>),
             typeof(EntityQueryRow<,,,>),
             typeof(EntityQueryRow<,,,,>),
+            typeof(EntityQueryRow<,,,,,>),
+            typeof(EntityQueryRow<,,,,,,>),
+            typeof(EntityQueryRow<,,,,,,,>),
         };
 
         internal static readonly Type[] GlobalRowEnumerator = new Type[]
@@ -24,6 +27,9 @@ namespace ExtenderApp.ECS.Queries
             typeof(GlobalRowEnumerator<,,>),
             typeof(GlobalRowEnumerator<,,,>),
             typeof(GlobalRowEnumerator<,,,,>),
+            typeof(GlobalRowEnumerator<,,,,,>),
+            typeof(GlobalRowEnumerator<,,,,,,>),
+            typeof(GlobalRowEnumerator<,,,,,,,>),
         };
 
         internal static readonly Type[] ChunkRowEnumerator = new Type[]
@@ -33,6 +39,9 @@ namespace ExtenderApp.ECS.Queries
             typeof(ChunkRowEnumerator<,,>),
             typeof(ChunkRowEnumerator<,,,>),
             typeof(ChunkRowEnumerator<,,,,>),
+            typeof(ChunkRowEnumerator<,,,,,>),
+            typeof(ChunkRowEnumerator<,,,,,,>),
+            typeof(ChunkRowEnumerator<,,,,,,,>),
         };
 
         internal static Type GetEntityQueryRow(int componentCount) => Get(EntityQueryRow, componentCount);

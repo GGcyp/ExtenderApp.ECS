@@ -23,7 +23,7 @@ namespace ExtenderApp.ECS
     }
 
     /// <summary>
-    /// World 级并行作业策略。全局共享池可在后续版本扩展，当前仅区分「每 World」与「关闭」。
+    /// World 级并行作业策略。
     /// </summary>
     public enum WorldParallelJobsMode
     {
@@ -33,8 +33,13 @@ namespace ExtenderApp.ECS
         Disabled,
 
         /// <summary>
-        /// 每个 World 独立一组 worker（与改造前行为一致）。
+        /// 每个 World 独立一组 worker（历史默认行为，多 World 场景线程数随 World 数量增长）。
         /// </summary>
         PerWorldWorkers,
+
+        /// <summary>
+        /// 全部 World 共享进程级 worker 池：worker 数固定为 <c>Settings.MaxParallelProcessorCount</c>，多 World 场景线程总数不再膨胀。
+        /// </summary>
+        GlobalSharedWorkers,
     }
 }

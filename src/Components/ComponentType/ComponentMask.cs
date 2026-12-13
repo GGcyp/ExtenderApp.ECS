@@ -452,7 +452,7 @@ namespace ExtenderApp.ECS
         /// </summary>
         /// <returns>返回一个新的 ComponentMask 实例，包含与当前掩码相同的值。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public ComponentMask Cone() => new(this);
+        public ComponentMask Clone() => new(this);
 
         /// <summary>
         /// 实现 IEquatable{ComponentMask}，判断掩码相等性。
@@ -502,10 +502,6 @@ namespace ExtenderApp.ECS
         /// 不等号运算符重载，判断两个掩码是否不相等。
         /// </summary>
         public static bool operator !=(ComponentMask left, ComponentMask right) => !left.Equals(right);
-
-        public static bool operator &(ComponentMask left, ComponentMask right) => left.Any(right);
-
-        public static bool operator |(ComponentMask left, ComponentMask right) => left.All(right);
 
         public static implicit operator ComponentMask(ComponentType componentType) => new(componentType);
 

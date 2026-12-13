@@ -12,6 +12,11 @@ namespace ExtenderApp.ECS
         private bool _systemsStarted;
 
         /// <summary>
+        /// 更新循环重入标志：系统 OnUpdate 内再次调用 World 更新入口时抛出，防止静默重入调度组。
+        /// </summary>
+        private bool _updateInProgress;
+
+        /// <summary>
         /// 触发系统创建阶段。
         /// </summary>
         public void InitializeSystems()
@@ -155,11 +160,7 @@ namespace ExtenderApp.ECS
         /// </remarks>
         /// <param name="deltaTime">本帧与上一帧之间的时间间隔（秒）。</param>
         public void Update(float deltaTime)
-        {
-            ThrowIfNotMainThread();
-            ThrowIfSystemsRunning(nameof(Update));
-            SGManager.OnUpdate(deltaTime);
-        }
+            => RunGuarded(nameof(Update), deltaTime, SGManager.OnUpdate);
 
         /// <summary>
         /// 驱动每帧逻辑组（<see cref="WorldSystemGroupNames.DefaultGroup"/>）；回放命令缓冲；推进世界累计时间与帧序号。
@@ -169,11 +170,7 @@ namespace ExtenderApp.ECS
         /// </remarks>
         /// <param name="deltaTime">本模拟步的时间间隔（秒）。</param>
         public void UpdateSimulation(float deltaTime)
-        {
-            ThrowIfNotMainThread();
-            ThrowIfSystemsRunning(nameof(UpdateSimulation));
-            SGManager.OnUpdateSimulation(deltaTime);
-        }
+            => RunGuarded(nameof(UpdateSimulation), deltaTime, SGManager.OnUpdateSimulation);
 
         /// <summary>
         /// 仅驱动渲染每帧系统组；回放命令缓冲；不推进累计时间与帧序号。
@@ -183,20 +180,33 @@ namespace ExtenderApp.ECS
         /// </remarks>
         /// <param name="deltaTime">本呈现步的时间间隔（秒），供渲染侧计算插值等用途。</param>
         public void UpdatePresentation(float deltaTime)
-        {
-            ThrowIfNotMainThread();
-            ThrowIfSystemsRunning(nameof(UpdatePresentation));
-            SGManager.OnUpdatePresentation(deltaTime);
-        }
+            => RunGuarded(nameof(UpdatePresentation), deltaTime, SGManager.OnUpdatePresentation);
 
         /// <summary>
         /// 驱动固定步长系统组并回放命令缓冲。
         /// </summary>
         public void FixedUpdate(float deltaTime)
+            => RunGuarded(nameof(FixedUpdate), deltaTime, SGManager.OnFixedUpdate);
+
+        /// <summary>
+        /// 更新入口的统一前置检查与重入防护：线程校验、生命周期校验、重入标志置位，异常后复位。
+        /// </summary>
+        private void RunGuarded(string operationName, float deltaTime, Action<float> update)
         {
             ThrowIfNotMainThread();
-            ThrowIfSystemsRunning(nameof(FixedUpdate));
-            SGManager.OnFixedUpdate(deltaTime);
+            ThrowIfSystemsRunning(operationName);
+            if (_updateInProgress)
+                throw new InvalidOperationException("禁止在系统更新期间重入 World 更新循环。");
+
+            _updateInProgress = true;
+            try
+            {
+                update(deltaTime);
+            }
+            finally
+            {
+                _updateInProgress = false;
+            }
         }
 
         private void ThrowIfSystemsRunning(string operationName)

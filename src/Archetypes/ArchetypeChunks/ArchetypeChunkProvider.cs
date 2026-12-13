@@ -23,11 +23,11 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 根据共享组件类型（由 SharedComponentType 包装）查找或创建提供器。
+        /// 根据世界组件类型（由 WorldComponentType 包装）查找或创建提供器。
         /// </summary>
-        /// <param name="componentType"> 共享组件类型。 </param>
+        /// <param name="componentType"> 世界组件类型。 </param>
         /// <returns> 对应的 ArchetypeChunkProvider 实例。 </returns>
-        public static ArchetypeChunkProvider GetOrCreate(SharedComponentType componentType)
+        public static ArchetypeChunkProvider GetOrCreate(WorldComponentType componentType)
         {
             return GetOrCreate(componentType.TypeInstance);
         }

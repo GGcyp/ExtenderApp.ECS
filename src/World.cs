@@ -18,7 +18,7 @@ namespace ExtenderApp.ECS
         internal ArchetypeManager AManager { get; }
         internal StructureVersionManager SVManager { get; }
         internal EntityQueryManager EQManager { get; }
-        internal SharedComponentManager SCManager { get; }
+        internal WorldComponentManager WCManager { get; }
         internal EntityCommandStorage ECStorage { get; }
         internal ArchetypeRepository ArchetypeRepository { get; }
         internal ParallelJobManager PJManager { get; }
@@ -68,24 +68,26 @@ namespace ExtenderApp.ECS
             ArchetypeRepository = new();
             AManager = new(ArchetypeRepository, SVManager);
             EQManager = new(ArchetypeRepository, SVManager);
-            SCManager = new();
+            WCManager = new();
 
             ECStorage = new();
             CommandBuffer = new(ECStorage);
             CommandReader = new EntityCommandReader(ECStorage, EManager, AManager, EQManager, this);
 
-            bool parallelWorkers = options.ParallelJobs == WorldParallelJobsMode.PerWorldWorkers;
-            PJManager = new ParallelJobManager(parallelWorkers);
+            PJManager = new ParallelJobManager(options.ParallelJobs);
             SGManager = new();
 
             CreationTime = DateTime.UtcNow;
         }
 
         /// <summary>
-        /// 将本段调度中写入命令缓冲的结构变更应用到实体与原型。
+        /// 将本段调度中写入命令缓冲的结构变更应用到实体与原型。 回放要求所有并行作业已完成（命令缓冲的并发写入方已停止），否则抛出异常。
         /// </summary>
         internal void PlaybackRecordedCommands()
         {
+            if (PJManager.OutstandingJobs != 0)
+                throw new InvalidOperationException("存在未完成的并行作业，禁止回放命令缓冲。请先等待并行作业全部完成。");
+
             CommandReader.ReadCommands();
         }
 
@@ -112,7 +114,7 @@ namespace ExtenderApp.ECS
             PJManager.Dispose();
             base.DisposeManagedResources();
             DestroyListenerManager.Clear();
-            SCManager.Dispose();
+            WCManager.Dispose();
             AManager.Dispose();
         }
     }

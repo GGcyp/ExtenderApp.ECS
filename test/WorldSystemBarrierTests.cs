@@ -531,7 +531,7 @@ public sealed class WorldSystemBarrierTests
     /// 上界验证：等待 FastBarrier 不应退化为等待 SlowBarrier 的慢作业（sleep 300ms）。
     /// 依赖 FastBarrier 的读取系统应在快作业完成（约 20ms+遍历）后即运行，远早于慢作业完成。
     /// 前提：机器至少 2 个 worker（处理器数 &gt;= 3，见 Settings.MaxParallelProcessorCount），否则快作业排队在慢作业之后，
-    /// 时间断言无意义（此时仅验证数据正确性）。另注：主线程等待时会协助排空，极小概率抢到慢作业自行执行，属实现允许的行为。
+    /// 时间断言无意义（此时仅验证数据正确性）。主线程等待时会协助执行目标屏障与无屏障作业，其他屏障的作业放回队尾。
     /// </summary>
     [Fact]
     public void System_WaitingOnFastBarrier_DoesNotWaitForSlowBarrier()

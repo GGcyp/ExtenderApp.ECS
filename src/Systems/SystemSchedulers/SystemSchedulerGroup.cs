@@ -86,31 +86,6 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 泛型添加系统到调度组
-        /// </summary>
-        /// <typeparam name="TSystem">系统类型</typeparam>
-        /// <param name="system">系统实例</param>
-        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的作业完成。</param>
-        public void AddSystem<TSystem>(TSystem system, Type[]? afterBarriers = null) where TSystem : struct, ISystem
-        {
-            var ctx = new SystemSchedulerContext<TSystem>(system, typeof(TSystem).Name, parallelScheduler, afterBarriers);
-            _groups.Add(ctx);
-        }
-
-        /// <summary>
-        /// 泛型添加系统到调度组（自定义名称）
-        /// </summary>
-        /// <typeparam name="TSystem">系统类型</typeparam>
-        /// <param name="system">系统实例</param>
-        /// <param name="name">系统名称</param>
-        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的作业完成。</param>
-        public void AddSystem<TSystem>(TSystem system, string name, Type[]? afterBarriers = null) where TSystem : struct, ISystem
-        {
-            var ctx = new SystemSchedulerContext<TSystem>(system, name, parallelScheduler, afterBarriers);
-            _groups.Add(ctx);
-        }
-
-        /// <summary>
         /// 调度组开始时调用
         /// </summary>
         public override void OnStart()
@@ -127,9 +102,13 @@ namespace ExtenderApp.ECS.Systems
         /// 调度组更新时间
         /// </summary>
         /// <param name="updateContext">系统组更新时间上下文</param>
+        /// <remarks>
+        /// 系统 OnUpdate 抛异常时记录并继续执行剩余系统，组内作业排空后以 AggregateException 聚合抛出；
+        /// 屏障等待与作业执行异常不在此捕获（属调度基础设施失败，立即抛出）。
+        /// </remarks>
         public override void OnUpdate(ref SystemGroupUpdateContext updateContext)
         {
-            SystemUpdateContext systemUpdateContext = new(world.SCManager,
+            SystemUpdateContext systemUpdateContext = new(world.WCManager,
                 world.EQManager,
                 world.CommandBuffer,
                 parallelScheduler,
@@ -137,6 +116,8 @@ namespace ExtenderApp.ECS.Systems
                 updateContext.DeltaTime,
                 updateContext.Time,
                 updateContext.FrameIndex);
+
+            List<Exception>? exceptions = null;
             foreach (var group in _groups)
             {
                 if (group.AfterBarriers.Length > 0)
@@ -145,10 +126,20 @@ namespace ExtenderApp.ECS.Systems
                         parallelScheduler.WaitUntilBarrierCompleted(barrier);
                 }
 
-                group.OnUpdate(ref systemUpdateContext);
+                try
+                {
+                    group.OnUpdate(ref systemUpdateContext);
+                }
+                catch (Exception ex)
+                {
+                    (exceptions ??= new()).Add(ex);
+                }
             }
 
             parallelScheduler.WaitUntilJobsCompleted();
+
+            if (exceptions is not null)
+                throw new AggregateException($"系统组“{Name}”本次更新有 {exceptions.Count} 个系统抛出异常。", exceptions);
         }
 
         /// <summary>

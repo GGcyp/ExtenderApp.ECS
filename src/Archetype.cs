@@ -462,7 +462,7 @@ namespace ExtenderApp.ECS
         /// <returns> 读取成功返回 true；否则返回 false。 </returns>
         internal bool TryGetComponent<T>(int globalIndex, out T component)
         {
-            component = default;
+            component = default!;
             if (!componentMask.TryGetEncodedPosition(ComponentType.Create<T>(), out int columnIndex) ||
                 !_chunkManager.TryFindChunkForGlobalIndex(columnIndex, globalIndex, out var chuck, out int localIndex) ||
                 chuck is not ArchetypeChunk<T> c)

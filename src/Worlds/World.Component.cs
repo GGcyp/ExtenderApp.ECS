@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using ExtenderApp.ECS.Archetypes;
 using ExtenderApp.ECS.Entities;
 
@@ -98,105 +98,159 @@ namespace ExtenderApp.ECS
 
         #endregion ArchetypeChunBuilder
 
-        #region SharedComponent
+        #region WorldComponent
 
         /// <summary>
-        /// 将指定类型的共享组件写入世界（创建或覆盖）。
+        /// 将指定类型的世界组件写入世界（创建或覆盖）。每种类型一个世界级单例值，跨系统共享全局状态。
         /// 写入操作仅允许在主线程执行。
         /// </summary>
-        /// <typeparam name="T">共享组件的值类型（struct）。</typeparam>
-        /// <param name="value">要写入的组件值（按 in 传递以避免不必要拷贝）。</param>
+        /// <typeparam name="T">世界组件的值类型（struct）。</typeparam>
+        /// <param name="value">要写入的世界组件值（按 in 传递以避免不必要拷贝）。</param>
         /// <remarks>
         /// 建议在主线程的确定性同步点（例如每帧开始、系统组边界或帧末）进行更新，
         /// 以便并行系统在整个阶段内读取到一致的快照数据。
         /// </remarks>
-        public void SetSharedComponent<T>(in T value)
+        public void SetWorldComponent<T>(in T value)
         {
             ThrowIfNotMainThread();
-            SCManager.Set(value);
+            WCManager.Set(value);
         }
 
         /// <summary>
-        /// 尝试读取指定类型的共享组件值。
+        /// 尝试读取指定类型的世界组件值。
         /// </summary>
-        /// <typeparam name="T">共享组件的值类型（struct）。</typeparam>
-        /// <param name="value">当返回 true 时输出对应的组件值；若返回 false 则为默认值。</param>
+        /// <typeparam name="T">世界组件的值类型（struct）。</typeparam>
+        /// <param name="value">当返回 true 时输出对应的世界组件值；若返回 false 则为默认值。</param>
         /// <returns>若存在则返回 true；否则返回 false。</returns>
         /// <remarks>读取为线程安全的只读操作，可在任意线程调用（前提是写入仅在主线程）。</remarks>
-        public bool TryGetSharedComponent<T>(out T value)
-        => SCManager.TryGet(out value);
+        public bool TryGetWorldComponent<T>(out T value)
+        => WCManager.TryGet(out value);
 
         /// <summary>
-        /// 获取指定类型的共享组件值（若不存在则抛出异常）。
+        /// 获取指定类型的世界组件值（若不存在则抛出异常）。
         /// </summary>
-        /// <typeparam name="T">共享组件的值类型（struct）。</typeparam>
-        /// <returns>存在的共享组件值。</returns>
-        /// <exception cref="KeyNotFoundException">当指定类型的共享组件不存在时抛出。</exception>
-        public T GetSharedComponent<T>()
-            => SCManager.Get<T>();
+        /// <typeparam name="T">世界组件的值类型（struct）。</typeparam>
+        /// <returns>存在的世界组件值。</returns>
+        /// <exception cref="KeyNotFoundException">当指定类型的世界组件不存在时抛出。</exception>
+        public T GetWorldComponent<T>()
+            => WCManager.Get<T>();
 
         /// <summary>
-        /// 判断世界中是否存在指定类型的共享组件。
+        /// 判断世界中是否存在指定类型的世界组件。
         /// </summary>
-        /// <typeparam name="T">共享组件的值类型（struct）。</typeparam>
+        /// <typeparam name="T">世界组件的值类型（struct）。</typeparam>
         /// <returns>存在则返回 true；否则返回 false。</returns>
-        public bool HasSharedComponent<T>()
-            => SCManager.Has<T>();
+        public bool HasWorldComponent<T>()
+            => WCManager.Has<T>();
 
         /// <summary>
-        /// 从世界中移除指定类型的共享组件（仅主线程允许）。
+        /// 从世界中移除指定类型的世界组件（仅主线程允许）。
         /// </summary>
-        /// <typeparam name="T">共享组件的值类型（struct）。</typeparam>
-        /// <returns>若组件存在并成功移除则返回 true；否则返回 false。</returns>
-        /// <remarks>移除操作会回收底层非托管存储，应在主线程的同步点执行。</remarks>
-        public bool RemoveSharedComponent<T>()
+        /// <typeparam name="T">世界组件的值类型（struct）。</typeparam>
+        /// <returns>若世界组件存在并成功移除则返回 true；否则返回 false。</returns>
+        /// <remarks>移除操作会回收底层存储，应在主线程的同步点执行。</remarks>
+        public bool RemoveWorldComponent<T>()
         {
             ThrowIfNotMainThread();
-            return SCManager.Remove<T>();
+            return WCManager.Remove<T>();
         }
 
         /// <summary>
-        /// 尝试新增一个共享组件（若已存在则返回 false）。
+        /// 尝试新增一个世界组件（若已存在则返回 false）。
         /// </summary>
-        /// <param name="value">要添加的共享组件值（按 in 传递以避免不必要拷贝）。</param>
-        public bool TryAddSharedComponent<T>(in T value)
+        /// <param name="value">要添加的世界组件值（按 in 传递以避免不必要拷贝）。</param>
+        public bool TryAddWorldComponent<T>(in T value)
         {
             ThrowIfNotMainThread();
-            return SCManager.TryAddComponent(value);
+            return WCManager.TryAddComponent(value);
         }
 
         /// <summary>
-        /// 新增一个共享组件；若已存在则抛出异常。
+        /// 新增一个世界组件；若已存在则抛出异常。
         /// </summary>
-        /// <param name="value">要添加的共享组件值（按 in 传递以避免不必要拷贝）。</param>
-        public void AddSharedComponent<T>(in T value)
+        /// <param name="value">要添加的世界组件值（按 in 传递以避免不必要拷贝）。</param>
+        public void AddWorldComponent<T>(in T value)
         {
             ThrowIfNotMainThread();
-            if (!SCManager.TryAddComponent(value))
-                throw new InvalidOperationException($"Shared component of type {typeof(T)} already exists.");
+            if (!WCManager.TryAddComponent(value))
+                throw new InvalidOperationException($"World component of type {typeof(T)} already exists.");
         }
 
         /// <summary>
-        /// 尝试更新已存在的共享组件（若不存在则返回 false）。
+        /// 尝试更新已存在的世界组件（若不存在则返回 false）。
         /// </summary>
-        /// <param name="value">要更新的共享组件值（按 in 传递以避免不必要拷贝）。</param>
-        public bool TryUpdateSharedComponent<T>(in T value)
+        /// <param name="value">要更新的世界组件值（按 in 传递以避免不必要拷贝）。</param>
+        public bool TryUpdateWorldComponent<T>(in T value)
         {
             ThrowIfNotMainThread();
-            return SCManager.TrySetComponent(value);
+            return WCManager.TrySetComponent(value);
         }
 
         /// <summary>
-        /// 更新已存在的共享组件；若不存在则抛出异常。
+        /// 更新已存在的世界组件；若不存在则抛出异常。
         /// </summary>
-        /// <param name="value">要更新的共享组件值（按 in 传递以避免不必要拷贝）。</param>
-        public void UpdateSharedComponent<T>(in T value)
+        /// <param name="value">要更新的世界组件值（按 in 传递以避免不必要拷贝）。</param>
+        public void UpdateWorldComponent<T>(in T value)
         {
             ThrowIfNotMainThread();
-            if (!SCManager.TrySetComponent(value))
-                throw new KeyNotFoundException($"Shared component of type {typeof(T)} does not exist.");
+            if (!WCManager.TrySetComponent(value))
+                throw new KeyNotFoundException($"World component of type {typeof(T)} does not exist.");
         }
 
-        #endregion SharedComponent
+        /// <summary>
+        /// 已废弃：请使用 <see cref="SetWorldComponent{T}(in T)" />。旧名 SharedComponent 与主流 ECS 中按值分组的 SharedComponent 语义冲突。
+        /// </summary>
+        [Obsolete("请改用 SetWorldComponent。")]
+        public void SetSharedComponent<T>(in T value) => SetWorldComponent(value);
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="TryGetWorldComponent{T}(out T)" />。
+        /// </summary>
+        [Obsolete("请改用 TryGetWorldComponent。")]
+        public bool TryGetSharedComponent<T>(out T value) => TryGetWorldComponent(out value);
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="GetWorldComponent{T}" />。
+        /// </summary>
+        [Obsolete("请改用 GetWorldComponent。")]
+        public T GetSharedComponent<T>() => GetWorldComponent<T>();
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="HasWorldComponent{T}" />。
+        /// </summary>
+        [Obsolete("请改用 HasWorldComponent。")]
+        public bool HasSharedComponent<T>() => HasWorldComponent<T>();
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="RemoveWorldComponent{T}" />。
+        /// </summary>
+        [Obsolete("请改用 RemoveWorldComponent。")]
+        public bool RemoveSharedComponent<T>() => RemoveWorldComponent<T>();
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="TryAddWorldComponent{T}(in T)" />。
+        /// </summary>
+        [Obsolete("请改用 TryAddWorldComponent。")]
+        public bool TryAddSharedComponent<T>(in T value) => TryAddWorldComponent(value);
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="AddWorldComponent{T}(in T)" />。
+        /// </summary>
+        [Obsolete("请改用 AddWorldComponent。")]
+        public void AddSharedComponent<T>(in T value) => AddWorldComponent(value);
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="TryUpdateWorldComponent{T}(in T)" />。
+        /// </summary>
+        [Obsolete("请改用 TryUpdateWorldComponent。")]
+        public bool TryUpdateSharedComponent<T>(in T value) => TryUpdateWorldComponent(value);
+
+        /// <summary>
+        /// 已废弃：请使用 <see cref="UpdateWorldComponent{T}(in T)" />。
+        /// </summary>
+        [Obsolete("请改用 UpdateWorldComponent。")]
+        public void UpdateSharedComponent<T>(in T value) => UpdateWorldComponent(value);
+
+        #endregion WorldComponent
     }
 }

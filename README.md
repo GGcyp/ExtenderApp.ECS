@@ -9,8 +9,8 @@
 
 ## 特性概览
 
-- **World**：实体创建/销毁、组件读写、共享组件、命令缓冲与系统组调度。
-- **查询**：`Query<T1,...,T5>()`、`EntityQueryBuilder` / `With<...>()`、`EntityQueryRow` 行遍历（`Deconstruct` / `DeconstructRefs`）。
+- **World**：实体创建/销毁、组件读写、世界组件、命令缓冲与系统组调度。
+- **查询**：`Query<T1,...,T8>()`、`EntityQueryBuilder` / `With<...>()`、`EntityQueryRow` 行遍历（`Deconstruct` 引用解构 / 元组隐式转换）。
 - **系统**：`ISystem` 生命周期（`OnCreate` / `OnStart` / `OnUpdate` / `OnStop` / `OnDestroy`），`IParallelSystem<...>` + `AddParallelSystem` 并行遍历。
 - **作业屏障**：并行作业可挂到类型标记屏障，主线程系统注册时声明前置依赖，运行前等待对应作业完成。
 - **线程**：`World` 与 `SystemUpdateContext` 相关 API 需在**创建该 World 的线程**上使用（内部会做检测，不再依赖全局主线程记录）。
@@ -28,7 +28,7 @@
 
 并行路径中若组件为引用类型，同样需注意**多线程下的可见性与竞态**（与任何共享可变引用类型相同），请自行设计同步或不可变策略。
 
-**类型上限**：组件类型最多 511 种、关系类型最多 63 种、共享组件类型最多 256 种（掩码位宽决定）；超限注册会抛出异常，而不是静默写坏内存。
+**类型上限**：组件类型最多 511 种、关系类型最多 63 种、世界组件类型最多 256 种（掩码位宽决定）；超限注册会抛出异常，而不是静默写坏内存。
 
 ---
 
@@ -137,7 +137,8 @@ world.DestroySystems();
 
 - **快捷查询**：`updateContext.Query<T>()` 等价于 `With<T>().Build()`。
 - **复杂条件**：使用 `updateContext.QueryBuilder()` 或 `With<T1,...>()` 链式配置后 `Build()`。
-- **按行访问**：`foreach` 得到 `EntityQueryRow<...>`，用 `Deconstruct` 取组件值，或用 `DeconstructRefs` 取 `RefRW<T>` / `RefRO<T>` 做原地修改（需遵守当前帧内访问规则）。
+- **链式剔除**：类型化查询支持 `query.Without<TX>()`（等价于追加 `WithNone<TX>()`）；`WithNone`/`Without` 与查询组件重叠时抛异常，不会静默产生永远为空的查询。
+- **按行访问**：`foreach` 得到 `EntityQueryRow<...>`；`Deconstruct(out RefRW<T>...)` 取可写引用做原地修改，隐式转换取 `RefRO<T>` 只读引用或组件值。注意隐式转 `(T1, ...)` 元组/单组件值会产生整列值拷贝，性能敏感路径请用 `Deconstruct`。
 
 ---
 
@@ -202,7 +203,7 @@ world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); //
 ```csharp
 public struct PhysicsBarrier { }   // 屏障标记（空结构体，仅作编译期标识）
 
-// 提交侧：在主线程系统内把并行作业挂到 PhysicsBarrier（T1～T5 均有泛型屏障重载）
+// 提交侧：在主线程系统内把并行作业挂到 PhysicsBarrier（T1～T8 均有泛型屏障重载）
 updateContext.AddParallelSystem<MoveJob, Position, PhysicsBarrier>();
 
 // 等待侧：注册系统时声明依赖；运行前框架等待该屏障上的作业完成
@@ -244,17 +245,21 @@ world.DestroyEntity(player, cascade: true);                      // 级联删除
 ### 已知事项
 
 - 关系目标列复用组件块机制，`Entity` 类型会被注册进组件注册表（占一个索引，无功能影响）。
-- `World.CreateEntity(Entity[])` 需显式 `AsSpan()` 才是批量创建，数组直接传参会命中泛型单组件重载（把数组当组件）。
+- `World.CreateEntity(Entity[])` 数组直接传参即批量创建（显式数组重载）；`Span` 重载同样可用。
 - 并行系统可通过命令缓冲修改关系（`world.CommandBuffer.AddRelation` / `RemoveRelation`，回放时虚拟实体自动解析为真实实体）；主线程场景直接调用 World 方法即可。
 
 
 ## 更多说明
 
-- 共享组件（SharedComponent）与 ECS 实体组件（Entity Component）的**类型不能相同**：同一个 `T` 不允许同时作为共享组件与实体组件使用。
-- 共享组件语义：共享组件是「每种类型一个 world 级单例值」（按类型 Set 覆盖与读写），并非 Unity DOTS 中按值分 archetype 的 shared component；跨系统共享全局状态用它，实体分组请用普通组件。
+- 世界组件（WorldComponent，旧名 SharedComponent 已废弃）与 ECS 实体组件（Entity Component）的**类型不能相同**：同一个 `T` 不允许同时作为世界组件与实体组件使用。
+- 世界组件语义：每种类型一个 world 级单例值（按类型 Set 覆盖与读写），并非 Unity DOTS 中按值分 archetype 的 shared component；跨系统共享全局状态用它，实体分组请用普通组件。
+- 并行 worker 模式：`WorldOptions.ParallelJobs` 可选 `Disabled`（不启用并行）、`PerWorldWorkers`（默认，每 World 独立 worker 组，多 World 场景线程数随 World 数量增长）与 `GlobalSharedWorkers`（全部 World 共享进程级 worker 池，worker 数固定为处理器核数减一）。
 - 命令缓冲组件数据命令：`CommandBuffer.AddComponent/SetComponent(Entity, T)` 仅支持 `unmanaged` 结构体（含 `bool` 等基础字段的结构体可用）；含引用字段的结构体与 `class` 组件不支持带数据载荷的命令，可用无载荷的 `AddComponent<T>(Entity)`。
 - `CommandBuffer.ModifyComponent`：按掩码整体切换实体组件集合，回放时保留实体既有关系类型。
 - `SkipUnchanged`：在调用点捕获结构版本快照，遍历时跳过快照前未再被触碰的块/段；版本粒度按块（同一块内新增的实体会使整块进入遍历）。
+- 查询组件个数上限默认 8（`Query<T1,...,T8>`、`Deconstruct`、隐式转换与委托签名同上限）；可用 `tools/gen-arity.ps1 -Arity N` 重新生成（上限 64）。注意 `ValueTuple` 最多 8 个元素：9 元起元组隐式转换不可用，仅 `Deconstruct` 与单列转换。
+- 系统 `OnUpdate` 抛异常：调度组记录并继续执行剩余系统，作业排空后以 `AggregateException` 聚合抛出；屏障等待与作业执行异常立即抛出。
+- 更新循环禁止重入：系统更新期间再次调用 `Update` / `UpdateSimulation` / `UpdatePresentation` / `FixedUpdate` 抛异常。
 - 错误与异常消息在库内倾向使用**简体中文**（便于阅读源码与日志）。
 - 若需发布 NuGet，可在 `ExtenderApp.ECS.csproj` 中补充包元数据（`PackageId`、`Authors`、`Description` 等）。
 

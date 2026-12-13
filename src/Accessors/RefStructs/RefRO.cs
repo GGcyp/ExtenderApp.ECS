@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Archetypes;
+using ExtenderApp.ECS.Archetypes;
 
 namespace ExtenderApp.ECS.Accessors
 {
@@ -20,8 +20,13 @@ namespace ExtenderApp.ECS.Accessors
         private readonly int _index;
 
         /// <summary>
+        /// 获取当前包装是否有效（绑定了组件列块）。默认实例与已失效的包装为无效，访问 <see cref="Value" /> 前应先检查。
+        /// </summary>
+        public bool IsValid => _chunk != null;
+
+        /// <summary>
         /// 获取当前组件的只读引用（ref readonly）。
-        /// 在访问之前请先检查 <see cref="IsValid"/>。
+        /// 注意：持有该引用期间不要对底层块做结构性修改（归还、释放或重新分配），否则可能导致悬挂引用。
         /// </summary>
         public ref readonly T Value => ref _chunk.GetComponentRef(_index);
 

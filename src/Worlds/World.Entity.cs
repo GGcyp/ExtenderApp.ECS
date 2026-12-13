@@ -76,6 +76,17 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
+        /// 批量创建实体并写入指定数组。该重载避免 Entity[] 直接传参时命中泛型单组件重载被当作组件使用。
+        /// </summary>
+        /// <param name="entities">用于接收创建结果的实体数组。</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void CreateEntity(Entity[] entities)
+        {
+            ThrowIfNotMainThread();
+            CreateEntity(entities.AsSpan());
+        }
+
+        /// <summary>
         /// 创建一个仅包含单个组件的实体，并写入该组件初始值。
         /// </summary>
         /// <typeparam name="T">组件类型。</typeparam>

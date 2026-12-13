@@ -11,6 +11,11 @@ namespace ExtenderApp.ECS.Systems
         internal ParallelBarrierState? BarrierState;
 
         /// <summary>
+        /// 提交本作业的作业管理器：执行完成后由执行线程回调其 <c>CompleteWorkItem</c> 更新计数，异常路径回调 <c>RecordException</c>。提交时由管理器赋值。
+        /// </summary>
+        internal ParallelJobManager Manager = null!;
+
+        /// <summary>
         /// 执行并行任务的核心方法。
         /// </summary>
         public abstract void Execute();

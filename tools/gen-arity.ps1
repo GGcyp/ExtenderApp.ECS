@@ -64,7 +64,7 @@ function Render-EntityQueryTyped {
         $numCn = Get-NumCn $n
         @"
     /// <summary>
-    /// $numCn组件实体查询包装。 支持按行枚举与委托执行，可链式设置是否跳过未变化块。
+    /// ${numCn}组件实体查询包装。 支持按行枚举与委托执行，可链式设置是否跳过未变化块。
     /// </summary>
     public readonly struct EntityQuery$g
     {
@@ -91,6 +91,12 @@ function Render-EntityQueryTyped {
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
         public EntityQuery$g SkipUnchanged(bool skip = true) => new(_core, skip);
+
+        /// <summary>
+        /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
+        /// </summary>
+        public EntityQuery$g Without<TWithout>()
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -131,7 +137,7 @@ function Render-RowEnumeratorTyped([string]$enumeratorName, [string]$fieldType, 
         $numCol = Get-NumCol $n
         @"
     /// <summary>
-    /// $enumeratorName：在查询中枚举实体和$numCol列组件数据。
+    /// $enumeratorName：在查询中枚举实体和${numCol}列组件数据。
     /// </summary>
     public struct ${enumeratorName}$g
     {
@@ -211,7 +217,7 @@ function Render-EntityQueryRowFile {
         $numCol = Get-NumCol $n
         @"
     /// <summary>
-    /// $numCol列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// ${numCol}列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
     /// </summary>
     public readonly struct EntityQueryRow$g
     {
@@ -270,7 +276,7 @@ function Render-JobForEachDelegates {
         $numCn = Get-NumCn $n
         @"
     /// <summary>
-    /// $numCn组件并行作业委托：组件参数按引用传递，写回与 <see cref="RefRW{T}" /> 语义一致。
+    /// ${numCn}组件并行作业委托：组件参数按引用传递，写回与 <see cref="RefRW{T}" /> 语义一致。
     /// </summary>
     public delegate void JobForEach$g($refParams);
 "@
@@ -285,7 +291,7 @@ function Render-JobForEachOverloads {
         $numCn = Get-NumCn $n
         @"
         /// <summary>
-        /// 按$numCn组件行执行委托。
+        /// 按${numCn}组件行执行委托。
         /// </summary>
         public void ForEach$g(JobForEach$g @delegate)
             => ForEach<JobForEach$g>(@delegate);
@@ -303,7 +309,7 @@ function Render-QueryTyped([string]$bodyTemplate) {
         $body = $bodyTemplate.Replace('{{g}}', $g).Replace('{{chain}}', $chain)
         @"
         /// <summary>
-        /// 创建或获取包含$numCn组件类型的实体查询。
+        /// 创建或获取包含${numCn}组件类型的实体查询。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery$g Query$g()
@@ -321,7 +327,7 @@ function Render-WithGeneric([string]$methodName, [string]$maskField, [string]$ve
         $numCn = Get-NumCn $n
         @"
         /// <summary>
-        /// 指定$verb的$numCn泛型组件类型。
+        /// 指定${verb}的${numCn}泛型组件类型。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQueryBuilder ${methodName}$g()
@@ -342,13 +348,14 @@ function Render-BuildTyped {
         $numCn = Get-NumCn $n
         @"
         /// <summary>
-        /// 根据当前已配置的掩码构建或获取对应的$numCn组件实体查询。
+        /// 根据当前已配置的掩码构建或获取对应的${numCn}组件实体查询。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery$g Build$g()
         {
             ComponentMask buildQuery = new();
 $sets
+            ThrowIfNoneOverlaps(buildQuery);
 
             EntityQueryDesc desc = new(buildQuery, all, any, none, relationTypes);
             return _queryManager.GetOrCreateQuery$g(desc);
@@ -365,7 +372,7 @@ function Render-GetOrCreateQueryTyped {
         $numCn = Get-NumCn $n
         @"
         /// <summary>
-        /// 获取或创建$numCn组件查询包装。
+        /// 获取或创建${numCn}组件查询包装。
         /// </summary>
         public EntityQuery$g GetOrCreateQuery$g(EntityQueryDesc desc)
             => new(GetOrCreateCore(desc));

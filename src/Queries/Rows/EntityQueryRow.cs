@@ -6,7 +6,7 @@ using ExtenderApp.ECS.Accessors;
 namespace ExtenderApp.ECS.Queries
 {
     /// <summary>
-    /// ；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// 一列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
     /// </summary>
     public readonly struct EntityQueryRow<T1>
     {
@@ -43,7 +43,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// 两列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2>
     {
@@ -96,7 +96,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// 三列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2, T3>
     {
@@ -161,7 +161,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// 四列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2, T3, T4>
     {
@@ -233,7 +233,7 @@ namespace ExtenderApp.ECS.Queries
     }
 
     /// <summary>
-    /// ；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// 五列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
     /// </summary>
     public readonly struct EntityQueryRow<T1, T2, T3, T4, T5>
     {
@@ -309,5 +309,280 @@ namespace ExtenderApp.ECS.Queries
         public static implicit operator RefRO<T5>(EntityQueryRow<T1, T2, T3, T4, T5> row) => row._item5;
 
         public static implicit operator Entity(EntityQueryRow<T1, T2, T3, T4, T5> row) => row._entity;
+    }
+
+    /// <summary>
+    /// 六列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// </summary>
+    public readonly struct EntityQueryRow<T1, T2, T3, T4, T5, T6>
+    {
+        private readonly Entity _entity;
+        private readonly RefRW<T1> _item1;
+        private readonly RefRW<T2> _item2;
+        private readonly RefRW<T3> _item3;
+        private readonly RefRW<T4> _item4;
+        private readonly RefRW<T5> _item5;
+        private readonly RefRW<T6> _item6;
+
+        /// <summary>
+        /// 由行枚举器构造，绑定当前实体与各列可写引用。
+        /// </summary>
+        internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2, RefRW<T3> item3, RefRW<T4> item4, RefRW<T5> item5, RefRW<T6> item6)
+        {
+            _entity = entity;
+            _item1 = item1;
+            _item2 = item2;
+            _item3 = item3;
+            _item4 = item4;
+            _item5 = item5;
+            _item6 = item6;
+        }
+
+        /// <summary>
+        /// 解构出各列的 <see cref="RefRW{T}" />。
+        /// </summary>
+        public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out RefRW<T6> item6)
+        {
+            item1 = _item1;
+            item2 = _item2;
+            item3 = _item3;
+            item4 = _item4;
+            item5 = _item5;
+            item6 = _item6;
+        }
+
+        /// <summary>
+        /// 解构出各列的 <see cref="RefRW{T}" /> 与当前实体。
+        /// </summary>
+        public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out RefRW<T6> item6, out Entity entity)
+        {
+            item1 = _item1;
+            item2 = _item2;
+            item3 = _item3;
+            item4 = _item4;
+            item5 = _item5;
+            item6 = _item6;
+            entity = _entity;
+        }
+
+        public static implicit operator T1(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item1;
+        public static implicit operator T2(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item2;
+        public static implicit operator T3(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item3;
+        public static implicit operator T4(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item4;
+        public static implicit operator T5(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item5;
+        public static implicit operator T6(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item6;
+
+        public static implicit operator (T1, T2, T3, T4, T5, T6)(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6);
+
+        public static implicit operator (RefRW<T1>, RefRW<T2>, RefRW<T3>, RefRW<T4>, RefRW<T5>, RefRW<T6>)(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6);
+
+        public static implicit operator (T1, T2, T3, T4, T5, T6, Entity)(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._entity);
+
+        public static implicit operator (RefRW<T1>, RefRW<T2>, RefRW<T3>, RefRW<T4>, RefRW<T5>, RefRW<T6>, Entity)(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._entity);
+
+        public static implicit operator RefRW<T1>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item1;
+        public static implicit operator RefRW<T2>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item2;
+        public static implicit operator RefRW<T3>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item3;
+        public static implicit operator RefRW<T4>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item4;
+        public static implicit operator RefRW<T5>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item5;
+        public static implicit operator RefRW<T6>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item6;
+
+        public static implicit operator RefRO<T1>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item1;
+        public static implicit operator RefRO<T2>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item2;
+        public static implicit operator RefRO<T3>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item3;
+        public static implicit operator RefRO<T4>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item4;
+        public static implicit operator RefRO<T5>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item5;
+        public static implicit operator RefRO<T6>(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._item6;
+
+        public static implicit operator Entity(EntityQueryRow<T1, T2, T3, T4, T5, T6> row) => row._entity;
+    }
+
+    /// <summary>
+    /// 七列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// </summary>
+    public readonly struct EntityQueryRow<T1, T2, T3, T4, T5, T6, T7>
+    {
+        private readonly Entity _entity;
+        private readonly RefRW<T1> _item1;
+        private readonly RefRW<T2> _item2;
+        private readonly RefRW<T3> _item3;
+        private readonly RefRW<T4> _item4;
+        private readonly RefRW<T5> _item5;
+        private readonly RefRW<T6> _item6;
+        private readonly RefRW<T7> _item7;
+
+        /// <summary>
+        /// 由行枚举器构造，绑定当前实体与各列可写引用。
+        /// </summary>
+        internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2, RefRW<T3> item3, RefRW<T4> item4, RefRW<T5> item5, RefRW<T6> item6, RefRW<T7> item7)
+        {
+            _entity = entity;
+            _item1 = item1;
+            _item2 = item2;
+            _item3 = item3;
+            _item4 = item4;
+            _item5 = item5;
+            _item6 = item6;
+            _item7 = item7;
+        }
+
+        /// <summary>
+        /// 解构出各列的 <see cref="RefRW{T}" />。
+        /// </summary>
+        public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out RefRW<T6> item6, out RefRW<T7> item7)
+        {
+            item1 = _item1;
+            item2 = _item2;
+            item3 = _item3;
+            item4 = _item4;
+            item5 = _item5;
+            item6 = _item6;
+            item7 = _item7;
+        }
+
+        /// <summary>
+        /// 解构出各列的 <see cref="RefRW{T}" /> 与当前实体。
+        /// </summary>
+        public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out RefRW<T6> item6, out RefRW<T7> item7, out Entity entity)
+        {
+            item1 = _item1;
+            item2 = _item2;
+            item3 = _item3;
+            item4 = _item4;
+            item5 = _item5;
+            item6 = _item6;
+            item7 = _item7;
+            entity = _entity;
+        }
+
+        public static implicit operator T1(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item1;
+        public static implicit operator T2(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item2;
+        public static implicit operator T3(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item3;
+        public static implicit operator T4(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item4;
+        public static implicit operator T5(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item5;
+        public static implicit operator T6(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item6;
+        public static implicit operator T7(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item7;
+
+        public static implicit operator (T1, T2, T3, T4, T5, T6, T7)(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._item7);
+
+        public static implicit operator (RefRW<T1>, RefRW<T2>, RefRW<T3>, RefRW<T4>, RefRW<T5>, RefRW<T6>, RefRW<T7>)(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._item7);
+
+        public static implicit operator (T1, T2, T3, T4, T5, T6, T7, Entity)(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._item7, row._entity);
+
+        public static implicit operator (RefRW<T1>, RefRW<T2>, RefRW<T3>, RefRW<T4>, RefRW<T5>, RefRW<T6>, RefRW<T7>, Entity)(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._item7, row._entity);
+
+        public static implicit operator RefRW<T1>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item1;
+        public static implicit operator RefRW<T2>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item2;
+        public static implicit operator RefRW<T3>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item3;
+        public static implicit operator RefRW<T4>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item4;
+        public static implicit operator RefRW<T5>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item5;
+        public static implicit operator RefRW<T6>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item6;
+        public static implicit operator RefRW<T7>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item7;
+
+        public static implicit operator RefRO<T1>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item1;
+        public static implicit operator RefRO<T2>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item2;
+        public static implicit operator RefRO<T3>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item3;
+        public static implicit operator RefRO<T4>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item4;
+        public static implicit operator RefRO<T5>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item5;
+        public static implicit operator RefRO<T6>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item6;
+        public static implicit operator RefRO<T7>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._item7;
+
+        public static implicit operator Entity(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7> row) => row._entity;
+    }
+
+    /// <summary>
+    /// 八列组件与一列实体的查询行；支持 <c>foreach ((T1, ...) in query)</c> 等元组遍历与按值/引用解构。
+    /// </summary>
+    public readonly struct EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8>
+    {
+        private readonly Entity _entity;
+        private readonly RefRW<T1> _item1;
+        private readonly RefRW<T2> _item2;
+        private readonly RefRW<T3> _item3;
+        private readonly RefRW<T4> _item4;
+        private readonly RefRW<T5> _item5;
+        private readonly RefRW<T6> _item6;
+        private readonly RefRW<T7> _item7;
+        private readonly RefRW<T8> _item8;
+
+        /// <summary>
+        /// 由行枚举器构造，绑定当前实体与各列可写引用。
+        /// </summary>
+        internal EntityQueryRow(Entity entity, RefRW<T1> item1, RefRW<T2> item2, RefRW<T3> item3, RefRW<T4> item4, RefRW<T5> item5, RefRW<T6> item6, RefRW<T7> item7, RefRW<T8> item8)
+        {
+            _entity = entity;
+            _item1 = item1;
+            _item2 = item2;
+            _item3 = item3;
+            _item4 = item4;
+            _item5 = item5;
+            _item6 = item6;
+            _item7 = item7;
+            _item8 = item8;
+        }
+
+        /// <summary>
+        /// 解构出各列的 <see cref="RefRW{T}" />。
+        /// </summary>
+        public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out RefRW<T6> item6, out RefRW<T7> item7, out RefRW<T8> item8)
+        {
+            item1 = _item1;
+            item2 = _item2;
+            item3 = _item3;
+            item4 = _item4;
+            item5 = _item5;
+            item6 = _item6;
+            item7 = _item7;
+            item8 = _item8;
+        }
+
+        /// <summary>
+        /// 解构出各列的 <see cref="RefRW{T}" /> 与当前实体。
+        /// </summary>
+        public readonly void Deconstruct(out RefRW<T1> item1, out RefRW<T2> item2, out RefRW<T3> item3, out RefRW<T4> item4, out RefRW<T5> item5, out RefRW<T6> item6, out RefRW<T7> item7, out RefRW<T8> item8, out Entity entity)
+        {
+            item1 = _item1;
+            item2 = _item2;
+            item3 = _item3;
+            item4 = _item4;
+            item5 = _item5;
+            item6 = _item6;
+            item7 = _item7;
+            item8 = _item8;
+            entity = _entity;
+        }
+
+        public static implicit operator T1(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item1;
+        public static implicit operator T2(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item2;
+        public static implicit operator T3(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item3;
+        public static implicit operator T4(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item4;
+        public static implicit operator T5(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item5;
+        public static implicit operator T6(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item6;
+        public static implicit operator T7(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item7;
+        public static implicit operator T8(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item8;
+
+        public static implicit operator (T1, T2, T3, T4, T5, T6, T7, T8)(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._item7, row._item8);
+
+        public static implicit operator (RefRW<T1>, RefRW<T2>, RefRW<T3>, RefRW<T4>, RefRW<T5>, RefRW<T6>, RefRW<T7>, RefRW<T8>)(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => (row._item1, row._item2, row._item3, row._item4, row._item5, row._item6, row._item7, row._item8);
+
+        public static implicit operator RefRW<T1>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item1;
+        public static implicit operator RefRW<T2>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item2;
+        public static implicit operator RefRW<T3>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item3;
+        public static implicit operator RefRW<T4>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item4;
+        public static implicit operator RefRW<T5>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item5;
+        public static implicit operator RefRW<T6>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item6;
+        public static implicit operator RefRW<T7>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item7;
+        public static implicit operator RefRW<T8>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item8;
+
+        public static implicit operator RefRO<T1>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item1;
+        public static implicit operator RefRO<T2>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item2;
+        public static implicit operator RefRO<T3>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item3;
+        public static implicit operator RefRO<T4>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item4;
+        public static implicit operator RefRO<T5>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item5;
+        public static implicit operator RefRO<T6>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item6;
+        public static implicit operator RefRO<T7>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item7;
+        public static implicit operator RefRO<T8>(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._item8;
+
+        public static implicit operator Entity(EntityQueryRow<T1, T2, T3, T4, T5, T6, T7, T8> row) => row._entity;
     }
 }

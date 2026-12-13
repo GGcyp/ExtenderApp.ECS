@@ -541,7 +541,7 @@ namespace ExtenderApp.ECS.Archetypes
         /// <param name="entityRowSwapEntity">
         /// 实体表 swap-remove 时被挪到原迁移行（ <paramref name="oldGlobalIndex" />）的实体；无交换则为 <see cref="Entity.Empty" />。调用方应视情况同步 <c>EntityManager</c> 映射。
         /// </param>
-        /// <returns>整段操作成功返回 true；否则返回 false。</returns>
+        /// <returns>整段操作成功返回 true；前置查找失败返回 false；拷贝阶段失败抛出异常（此时目标行可能已被部分写入，静默降级会留下脏行）。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool TryCopyToAndRemove(int oldGlobalIndex, ArchetypeChunkManager newManager, int newGlobalIndex, scoped Span<int> oldIndexSpan, scoped Span<int> newIndexSpan, ComponentMask componentTypes, out Entity entityRowSwapEntity)
         {
@@ -569,12 +569,13 @@ namespace ExtenderApp.ECS.Archetypes
                 {
                     int newColumnIndex = newIndexSpan[columnSpanIndex];
                     if (!newManager.TryGetChunkListForColumn(newColumnIndex, out var newChunkList))
-                        return false;
+                        throw new InvalidOperationException($"目标原型组件列 {newColumnIndex} 块列表缺失，无法迁移实体。");
 
                     var newChunk = newChunkList[newChunkIndex];
 
+                    // 正常不变量下列块类型一致且索引有效，失败即内部状态被破坏：目标行可能已被部分写入，不能回退，直接抛出。
                     if (!oldChunk.TryCopyTo(oldGlobalIndex, newChunk, newGlobalIndex))
-                        return false;
+                        throw new InvalidOperationException($"组件列拷贝失败：源列 {columnIndex} 到目标列 {newColumnIndex}。");
 
                     columnSpanIndex++;
                 }

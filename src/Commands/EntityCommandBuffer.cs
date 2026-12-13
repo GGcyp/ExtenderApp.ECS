@@ -158,12 +158,12 @@ namespace ExtenderApp.ECS.Commands
         /// 
         /// 注：由于命令流需要统一的头部与实体字段，占用实体字段位置写入 <see cref="Entity.Empty"/> 作为占位，实际回放时使用上面序列化的查询描述符来匹配并删除实体。
         /// </summary>
-        public void DestroyEntityForQuery(EntityQuery qunery)
+        public void DestroyEntityForQuery(EntityQuery query)
         {
-            if (qunery.IsEmpty)
+            if (query.IsEmpty)
                 return;
 
-            DestroyEntityForQuery(qunery.QueryDesc);
+            DestroyEntityForQuery(query.QueryDesc);
         }
 
         /// <summary>

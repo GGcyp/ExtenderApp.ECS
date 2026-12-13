@@ -51,6 +51,6 @@ namespace ExtenderApp.ECS.Commands
         /// </summary>
         RemoveRelation,
 
-        // 以后可扩展更多类型：CopyComponent、Instantiate、AddSharedComponent 等
+        // 以后可扩展更多类型：CopyComponent、Instantiate、AddWorldComponent 等
     }
 }

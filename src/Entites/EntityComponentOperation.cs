@@ -499,7 +499,7 @@ namespace ExtenderApp.ECS.Entities
             => Components.GetOrCreateArchetype(componentMask, relationMask);
 
         /// <summary>
-        /// 尝试获取实体当前的 Archetype 与在该 Archetype 中的索引（内部辅助）。 若实体不存在或已被销毁会抛出异常。
+        /// 尝试获取实体当前的 Archetype 与在该 Archetype 中的索引（内部辅助）。 实体存活时返回 true（无原型实体输出 null）；实体无效或已被销毁时抛出异常，不会返回 false。
         /// </summary>
         /// <param name="archetype"> 输出实体所属的 Archetype。 </param>
         /// <param name="archetypeIndex"> 输出实体在 Archetype 中的索引。 </param>

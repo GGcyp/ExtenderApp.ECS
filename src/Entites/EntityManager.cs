@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -38,9 +39,14 @@ namespace ExtenderApp.ECS.Entities
         private readonly SortedList<int, EntitySegment> _segments;
 
         /// <summary>
-        /// 缓存的空闲段实例（当段被完全回收时会缓存以便重用），用于减少频繁创建新段的开销。
+        /// 缓存的空闲段实例（当段被完全回收时缓存以供重用），用于减少频繁创建新段的开销。
         /// </summary>
-        private EntitySegment? _cachedSegment;
+        private readonly Stack<EntitySegment> _cachedSegments = new();
+
+        /// <summary>
+        /// 空闲段缓存上限：连续回收多个段时保留最近若干个，避免无限持有已空的大数组。
+        /// </summary>
+        private const int MaxCachedSegments = 8;
 
         /// <summary>
         /// 段扫描提示：最近一次找到空槽位的段下标（环绕扫描），避免每次创建都从首段线性查找。
@@ -131,8 +137,7 @@ namespace ExtenderApp.ECS.Entities
 
             // 若所有段都满，则在末尾追加新段并分配
             EntitySegment last = values[count - 1];
-            EntitySegment newSeg = _cachedSegment ?? new(0, DefaultSegmentSize);
-            _cachedSegment = null;
+            EntitySegment newSeg = _cachedSegments.TryPop(out var cached) ? cached : new(0, DefaultSegmentSize);
             newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
             _segments.Add(newSeg.StartIndex, newSeg);
             _segmentScanHint = _segments.Count - 1;
@@ -214,8 +219,7 @@ namespace ExtenderApp.ECS.Entities
                 while (written < span.Length)
                 {
                     EntitySegment last = _segments.Values[_segments.Count - 1];
-                    EntitySegment newSeg = _cachedSegment ?? new(0, DefaultSegmentSize);
-                    _cachedSegment = null;
+                    EntitySegment newSeg = _cachedSegments.TryPop(out var cached) ? cached : new(0, DefaultSegmentSize);
                     newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
                     _segments.Add(newSeg.StartIndex, newSeg);
 
@@ -315,8 +319,7 @@ namespace ExtenderApp.ECS.Entities
                 while (written < span.Length)
                 {
                     EntitySegment last = _segments.Values[_segments.Count - 1];
-                    EntitySegment newSeg = _cachedSegment ?? new(0, DefaultSegmentSize);
-                    _cachedSegment = null;
+                    EntitySegment newSeg = _cachedSegments.TryPop(out var cached) ? cached : new(0, DefaultSegmentSize);
                     newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
                     _segments.Add(newSeg.StartIndex, newSeg);
 
@@ -459,7 +462,8 @@ namespace ExtenderApp.ECS.Entities
 
                 var segment = _segments.Values[i];
                 _segments.Remove(segment.StartIndex);
-                _cachedSegment = segment;
+                if (_cachedSegments.Count < MaxCachedSegments)
+                    _cachedSegments.Push(segment);
             }
 
             if (_segmentScanHint >= _segments.Count)

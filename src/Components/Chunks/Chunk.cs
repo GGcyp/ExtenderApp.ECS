@@ -13,7 +13,7 @@ namespace ExtenderApp.ECS.Components
     /// - 通过 Initialize 设置元素的字节大小与可容纳的元素数量（ElementSize / Capacity）；
     /// - 上层可以通过 GetSpan/Read/Write/GetElementRef/CopyTo/Swap 等方法直接读写底层数据;
     /// - 所有读写基于数组首元素引用（<see cref="MemoryMarshal.GetArrayDataReference" />）+ <see cref="Unsafe" /> 操作实现，不对数组做固定（pin），对 GC 友好;
-    /// - 设计限制：单个元素最大为 MaxElementSize 字节（默认为 128），以便在交换时使用 stackalloc 临时缓冲，避免堆分配;
+    /// - 设计限制：单个元素最大为 <see cref="MaxElementSize" /> 字节，以便在交换时使用 stackalloc 临时缓冲，避免堆分配；超限在初始化时抛出异常。
     /// - 该类型应通过引用类型使用并避免复制（因此为 class）；释放时把 byte 数组归还给数组池，实现跨块复用。
     /// </summary>
     internal sealed class Chunk : DisposableObject
@@ -22,6 +22,11 @@ namespace ExtenderApp.ECS.Components
         /// <see cref="ArrayPool{T}.Shared" /> 支持的单数组最大长度（字节）。超过该长度的数组无法从 Shared 租用。
         /// </summary>
         private const int SharedPoolMaxArrayLength = 1024 * 1024;
+
+        /// <summary>
+        /// 单元素最大字节数（128）：交换操作使用 stackalloc 临时缓冲，超出该大小会导致栈溢出风险，因此初始化时强制校验。
+        /// </summary>
+        public const int MaxElementSize = 128;
 
         /// <summary>
         /// 兜底数组池：用于超过 Shared 上限的大块字节数组（由 <see cref="ArrayPool{T}.Create(int, int)" /> 显式配置上限）。
@@ -68,7 +73,11 @@ namespace ExtenderApp.ECS.Components
         {
             ThrowIfDisposed();
 
-            ElementSize = Unsafe.SizeOf<T>();
+            int elementSize = Unsafe.SizeOf<T>();
+            if (elementSize > MaxElementSize)
+                throw new InvalidOperationException($"组件 {typeof(T).Name} 大小为 {elementSize} 字节，超过单元素上限 {MaxElementSize} 字节。");
+
+            ElementSize = elementSize;
             long byteLength = (long)Capacity * ElementSize;
 
             // 重复初始化防护：先归还旧数组，避免泄漏。

@@ -34,6 +34,11 @@ namespace ExtenderApp.ECS.Queries
         private readonly EntityQueryDesc _desc;
 
         /// <summary>
+        /// 基于描述创建（或复用）新查询核心的工厂；由 <see cref="EntityQueryManager" /> 注入，供 <see cref="WithNone" /> 链式衍生走缓存。
+        /// </summary>
+        private readonly Func<EntityQueryDesc, EntityQueryCore>? _createCore;
+
+        /// <summary>
         /// 匹配到的 Archetype 链表头。
         /// </summary>
         private ArchetypeSegment? head;
@@ -83,12 +88,29 @@ namespace ExtenderApp.ECS.Queries
         /// <param name="allArchetypeList">全局 Archetype 仓库引用，用于匹配扫描。</param>
         /// <param name="desc">查询描述，包含筛选条件。</param>
         /// <param name="structureVersionManager">结构版本管理器，用于版本检测与跳过未变化块的优化。</param>
-        internal EntityQueryCore(ArchetypeRepository allArchetypeList, EntityQueryDesc desc, StructureVersionManager structureVersionManager)
+        internal EntityQueryCore(ArchetypeRepository allArchetypeList, EntityQueryDesc desc, StructureVersionManager structureVersionManager, Func<EntityQueryDesc, EntityQueryCore>? createCore = null)
         {
             _structureVersionManager = structureVersionManager;
             _repository = allArchetypeList;
             _desc = desc;
+            _createCore = createCore;
             lastRepositoryVersion = 0;
+        }
+
+        /// <summary>
+        /// 派生一个追加了 None 掩码的新查询核心（走创建工厂缓存）。None 与 Query/All 重叠时抛出，避免静默产生空查询。
+        /// </summary>
+        internal EntityQueryCore WithNone(in ComponentMask noneMask)
+        {
+            if (_createCore is null)
+                throw new InvalidOperationException("当前查询核心缺少创建工厂，无法链式剔除。");
+
+            var none = _desc.None;
+            none.SetComponents(noneMask);
+            if (_desc.Query.Any(none) || _desc.All.Any(none))
+                throw new ArgumentException("Without 组件与 Query/All 掩码存在重叠，该查询永远不会匹配任何实体。");
+
+            return _createCore(new EntityQueryDesc(_desc.Query, _desc.All, _desc.Any, none, _desc.Relation));
         }
 
         /// <summary>

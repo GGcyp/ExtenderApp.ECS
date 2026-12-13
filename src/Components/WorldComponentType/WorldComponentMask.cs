@@ -4,19 +4,19 @@ using System.Runtime.CompilerServices;
 namespace ExtenderApp.ECS.Components
 {
     /// <summary>
-    /// ¿ò¼ÜÄÚ²¿Ê¹ÓÃµÄ¹²Ïí×é¼şÑÚÂë£¨internal£©¡£
-    /// ÓÃÓÚ¶ÔÒıÓÃÀàĞÍµÄ¹²Ïí×é¼ş/µ¥Àı½øĞĞÎ»¼¶¿ìËÙÉ¸Ñ¡Óë¼¯ºÏÔËËã¡£
-    /// Éè¼ÆÎªÇáÁ¿ÖµÀàĞÍ£¬²ÉÓÃ¹Ì¶¨¶ÎÎ»±íÊ¾£¨4 ¶Î ¡Á 64 Î» = ×î¶à 256 ¸ö¹²ÏíÀàĞÍ£©£¬
-    /// Ìá¹© Add/RemoveAt/On/All/Any/None µÈ³£ÓÃ²Ù×÷ÒÔÖ§³Ö¿ìËÙÆ¥ÅäÂß¼­¡£
+    /// æ¡†æ¶å†…éƒ¨ä½¿ç”¨çš„ä¸–ç•Œç»„ä»¶æ©ç ï¼ˆinternalï¼‰ã€‚
+    /// ç”¨äºå¯¹å¼•ç”¨ç±»å‹çš„ä¸–ç•Œç»„ä»¶/å•ä¾‹è¿›è¡Œä½çº§å¿«é€Ÿç­›é€‰ä¸é›†åˆè¿ç®—ã€‚
+    /// è®¾è®¡ä¸ºè½»é‡å€¼ç±»å‹ï¼Œé‡‡ç”¨å›ºå®šæ®µä½è¡¨ç¤ºï¼ˆ4 æ®µ Ã— 64 ä½ = æœ€å¤š 256 ä¸ªå…±äº«ç±»å‹ï¼‰ï¼Œ
+    /// æä¾› Add/RemoveAt/On/All/Any/None ç­‰å¸¸ç”¨æ“ä½œä»¥æ”¯æŒå¿«é€ŸåŒ¹é…é€»è¾‘ã€‚
     ///
-    /// ËµÃ÷£º¸ÃÀàĞÍ½ö¹©¿ò¼ÜÄÚ²¿Ê¹ÓÃ£¬²»×÷Îª¹«¹² API ±©Â¶¡£
-    /// Ğ´Èë¹²Ïí¶ÔÏóÓ¦½öÔÚÖ÷Ïß³Ì½øĞĞ£»ÑÚÂëÓÃÓÚÔÚ²éÑ¯»òÏµÍ³µ÷¶ÈÖĞ¿ìËÙÅĞ¶Ï¹²ÏíÒÀÀµ¡£
+    /// è¯´æ˜ï¼šè¯¥ç±»å‹ä»…ä¾›æ¡†æ¶å†…éƒ¨ä½¿ç”¨ï¼Œä¸ä½œä¸ºå…¬å…± API æš´éœ²ã€‚
+    /// å†™å…¥å…±äº«å¯¹è±¡åº”ä»…åœ¨ä¸»çº¿ç¨‹è¿›è¡Œï¼›æ©ç ç”¨äºåœ¨æŸ¥è¯¢æˆ–ç³»ç»Ÿè°ƒåº¦ä¸­å¿«é€Ÿåˆ¤æ–­å…±äº«ä¾èµ–ã€‚
     /// </summary>
-    internal struct SharedComponentMask : IEquatable<SharedComponentMask>
+    internal struct WorldComponentMask : IEquatable<WorldComponentMask>
     {
-        internal const int MaxSharedCount = SharedComponentRegistry.MaxSharedCount;
-        private const int IndexShift = SharedComponentRegistry.IndexShift;
-        private const int SegmentMask = SharedComponentRegistry.SegmentMask;
+        internal const int MaxSharedCount = WorldComponentRegistry.MaxSharedCount;
+        private const int IndexShift = WorldComponentRegistry.IndexShift;
+        private const int SegmentMask = WorldComponentRegistry.SegmentMask;
 
         private ulong s0;
         private ulong s1;
@@ -24,24 +24,24 @@ namespace ExtenderApp.ECS.Components
         private ulong s3;
 
         /// <summary>
-        /// ¿ÕÑÚÂëÊµÀı£¨²»°üº¬ÈÎºÎ¹²ÏíÀàĞÍ£©¡£
+        /// ç©ºæ©ç å®ä¾‹ï¼ˆä¸åŒ…å«ä»»ä½•å…±äº«ç±»å‹ï¼‰ã€‚
         /// </summary>
-        public static readonly SharedComponentMask Empty = new(0, 0, 0, 0);
+        public static readonly WorldComponentMask Empty = new(0, 0, 0, 0);
 
         /// <summary>
-        /// ÊÇ·ñÎª¿ÕÑÚÂë£¨Î´°üº¬ÈÎºÎ¹²ÏíÀàĞÍ£©¡£
+        /// æ˜¯å¦ä¸ºç©ºæ©ç ï¼ˆæœªåŒ…å«ä»»ä½•å…±äº«ç±»å‹ï¼‰ã€‚
         /// </summary>
         public bool IsEmpty => Equals(Empty);
 
         /// <summary>
-        /// ÑÚÂëÖĞ°üº¬µÄ¹²ÏíÀàĞÍÊıÁ¿£¨Î»¼ÆÊı£©¡£
+        /// æ©ç ä¸­åŒ…å«çš„å…±äº«ç±»å‹æ•°é‡ï¼ˆä½è®¡æ•°ï¼‰ã€‚
         /// </summary>
         public int ComponentCount => BitOperations.PopCount(s0) + BitOperations.PopCount(s1) + BitOperations.PopCount(s2) + BitOperations.PopCount(s3);
 
         /// <summary>
-        /// ÄÚ²¿¹¹Ôìº¯Êı£¬ÓÃÓÚ°´¶Î³õÊ¼»¯ÑÚÂëÖµ¡£
+        /// å†…éƒ¨æ„é€ å‡½æ•°ï¼Œç”¨äºæŒ‰æ®µåˆå§‹åŒ–æ©ç å€¼ã€‚
         /// </summary>
-        internal SharedComponentMask(ulong s0, ulong s1, ulong s2, ulong s3)
+        internal WorldComponentMask(ulong s0, ulong s1, ulong s2, ulong s3)
         {
             this.s0 = s0;
             this.s1 = s1;
@@ -50,29 +50,29 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// ½«Ö¸¶¨¹²ÏíÀàĞÍ¶ÔÓ¦µÄÎ»ÉèÖÃÎª 1£¨Ìí¼Óµ½ÑÚÂë£©¡£
+        /// å°†æŒ‡å®šå…±äº«ç±»å‹å¯¹åº”çš„ä½è®¾ç½®ä¸º 1ï¼ˆæ·»åŠ åˆ°æ©ç ï¼‰ã€‚
         /// </summary>
-        public void Add(SharedComponentType type) => SetBit(type.TypeIndex);
+        public void Add(WorldComponentType type) => SetBit(type.TypeIndex);
 
         /// <summary>
-        /// ·ºĞÍ¿ì½İÌí¼Ó¹²ÏíÀàĞÍ£¨T1 ±ØĞëÎª½á¹¹ÌåÀàĞÍ£©¡£
+        /// æ³›å‹å¿«æ·æ·»åŠ å…±äº«ç±»å‹ï¼ˆT1 å¿…é¡»ä¸ºç»“æ„ä½“ç±»å‹ï¼‰ã€‚
         /// </summary>
-        public void Add<T>() => Add(SharedComponentType.Create<T>());
+        public void Add<T>() => Add(WorldComponentType.Create<T>());
 
         /// <summary>
-        /// ´ÓÑÚÂëÖĞÒÆ³ıÖ¸¶¨¹²ÏíÀàĞÍ£¨½«¶ÔÓ¦Î»ÇåÁã£©¡£
+        /// ä»æ©ç ä¸­ç§»é™¤æŒ‡å®šå…±äº«ç±»å‹ï¼ˆå°†å¯¹åº”ä½æ¸…é›¶ï¼‰ã€‚
         /// </summary>
-        public void Remove(SharedComponentType type) => ClearBit(type.TypeIndex);
+        public void Remove(WorldComponentType type) => ClearBit(type.TypeIndex);
 
         /// <summary>
-        /// ·ºĞÍ¿ì½İÒÆ³ı¹²ÏíÀàĞÍ£¨T1 ±ØĞëÎª½á¹¹ÌåÀàĞÍ£©¡£
+        /// æ³›å‹å¿«æ·ç§»é™¤å…±äº«ç±»å‹ï¼ˆT1 å¿…é¡»ä¸ºç»“æ„ä½“ç±»å‹ï¼‰ã€‚
         /// </summary>
-        public void Remove<T>() => Remove(SharedComponentType.Create<T>());
+        public void Remove<T>() => Remove(WorldComponentType.Create<T>());
 
         /// <summary>
-        /// Ğ´ÈëÎ»²Ù×÷£º½«Ö¸¶¨Ë÷Òı¶ÔÓ¦µÄÎ»ÉèÖÃÎª 1¡£
+        /// å†™å…¥ä½æ“ä½œï¼šå°†æŒ‡å®šç´¢å¼•å¯¹åº”çš„ä½è®¾ç½®ä¸º 1ã€‚
         /// </summary>
-        /// <param name="index">¹²ÏíÀàĞÍË÷Òı</param>
+        /// <param name="index">å…±äº«ç±»å‹ç´¢å¼•</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void SetBit(int index)
         {
@@ -86,9 +86,9 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// Çå³ıÎ»²Ù×÷£º½«Ö¸¶¨Ë÷Òı¶ÔÓ¦µÄÎ»ÇåÁã¡£
+        /// æ¸…é™¤ä½æ“ä½œï¼šå°†æŒ‡å®šç´¢å¼•å¯¹åº”çš„ä½æ¸…é›¶ã€‚
         /// </summary>
-        /// <param name="index">¹²ÏíÀàĞÍË÷Òı</param>
+        /// <param name="index">å…±äº«ç±»å‹ç´¢å¼•</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void ClearBit(int index)
         {
@@ -100,10 +100,10 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// ¼ì²éÑÚÂëÖĞÊÇ·ñ°üº¬Ö¸¶¨¹²ÏíÀàĞÍ¡£
+        /// æ£€æŸ¥æ©ç ä¸­æ˜¯å¦åŒ…å«æŒ‡å®šå…±äº«ç±»å‹ã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool On(SharedComponentType type)
+        public bool On(WorldComponentType type)
         {
             int index = type.TypeIndex;
             if (index <= 0 || index > MaxSharedCount) return false;
@@ -113,16 +113,16 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// ·ºĞÍ¿ì½İ¼ì²é£¨T1 ±ØĞëÎªÖµÀàĞÍ£©¡£
+        /// æ³›å‹å¿«æ·æ£€æŸ¥ï¼ˆT1 å¿…é¡»ä¸ºå€¼ç±»å‹ï¼‰ã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool On<T>() => On(SharedComponentType.Create<T>());
+        public bool On<T>() => On(WorldComponentType.Create<T>());
 
         /// <summary>
-        /// ÅĞ¶Ïµ±Ç°ÑÚÂëÊÇ·ñ°üº¬ other µÄËùÓĞÎ»£¨¼´°üº¬È«²¿¹²ÏíÀàĞÍ£©¡£
+        /// åˆ¤æ–­å½“å‰æ©ç æ˜¯å¦åŒ…å« other çš„æ‰€æœ‰ä½ï¼ˆå³åŒ…å«å…¨éƒ¨å…±äº«ç±»å‹ï¼‰ã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool All(in SharedComponentMask other)
+        public bool All(in WorldComponentMask other)
         {
             return (s0 & other.s0) == other.s0
                 && (s1 & other.s1) == other.s1
@@ -131,10 +131,10 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// ÅĞ¶Ïµ±Ç°ÑÚÂëÓë other ÊÇ·ñ´æÔÚÈÎÒâ¹²Í¬Î»£¨½»¼¯·Ç¿Õ£©¡£
+        /// åˆ¤æ–­å½“å‰æ©ç ä¸ other æ˜¯å¦å­˜åœ¨ä»»æ„å…±åŒä½ï¼ˆäº¤é›†éç©ºï¼‰ã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool Any(in SharedComponentMask other)
+        public bool Any(in WorldComponentMask other)
         {
             return (s0 & other.s0) != 0
                 || (s1 & other.s1) != 0
@@ -143,16 +143,16 @@ namespace ExtenderApp.ECS.Components
         }
 
         /// <summary>
-        /// ÅĞ¶Ïµ±Ç°ÑÚÂëÓë other ÊÇ·ñÃ»ÓĞ½»¼¯¡£
+        /// åˆ¤æ–­å½“å‰æ©ç ä¸ other æ˜¯å¦æ²¡æœ‰äº¤é›†ã€‚
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool None(in SharedComponentMask other) => !Any(other);
+        public bool None(in WorldComponentMask other) => !Any(other);
 
         /// <summary>
-        /// Í¨¹ıË÷Òı»ñÈ¡¶ÔÓ¦¶ÎµÄÒıÓÃ£¬ÒÔ±ã½øĞĞÎ»²Ù×÷¡£
+        /// é€šè¿‡ç´¢å¼•è·å–å¯¹åº”æ®µçš„å¼•ç”¨ï¼Œä»¥ä¾¿è¿›è¡Œä½æ“ä½œã€‚
         /// </summary>
-        /// <param name="index">¶ÎË÷Òı</param>
-        /// <returns>¶ÔÓ¦¶ÎµÄÒıÓÃ</returns>
+        /// <param name="index">æ®µç´¢å¼•</param>
+        /// <returns>å¯¹åº”æ®µçš„å¼•ç”¨</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private ref ulong GetSegmentRef(int index)
         {
@@ -160,16 +160,16 @@ namespace ExtenderApp.ECS.Components
             return ref Unsafe.Add(ref u0Ref, index);
         }
 
-        public bool Equals(SharedComponentMask other) => s0 == other.s0 && s1 == other.s1 && s2 == other.s2 && s3 == other.s3;
+        public bool Equals(WorldComponentMask other) => s0 == other.s0 && s1 == other.s1 && s2 == other.s2 && s3 == other.s3;
 
-        public override bool Equals(object? obj) => obj is SharedComponentMask other && Equals(other);
+        public override bool Equals(object? obj) => obj is WorldComponentMask other && Equals(other);
 
         public override int GetHashCode() => HashCode.Combine(s0, s1, s2, s3);
 
         public override string ToString()
         {
-            if (IsEmpty) return "SharedComponentMask: [Empty]";
-            return $"SharedComponentMask: EntityCount={ComponentCount}";
+            if (IsEmpty) return "WorldComponentMask: [Empty]";
+            return $"WorldComponentMask: EntityCount={ComponentCount}";
         }
     }
 }
