@@ -1,13 +1,14 @@
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Abstract;
+using System.Runtime.ExceptionServices;
 
 namespace ExtenderApp.ECS.Systems
 {
     /// <summary>
-    /// 系统组调度器：仅包含三个固定组（每帧逻辑、每帧呈现、固定步长）；每次调度末尾在当前线程回放命令缓冲。
+    /// 系统组调度器：仅包含三个固定组（每帧逻辑、每帧呈现、固定步长）；每个组完成后在当前线程回放命令缓冲。
     /// </summary>
     /// <remarks>
-    /// <see cref="OnUpdate" /> 与 <see cref="OnFixedUpdate" /> 须由调用方在同一线程同步执行，并遵守宿主逻辑线程约束，末尾调用 <see cref="World.PlaybackRecordedCommands" />。
+    /// <see cref="OnUpdate" /> 与 <see cref="OnFixedUpdate" /> 须由调用方在同一线程同步执行，并遵守宿主逻辑线程约束；每个组完成后调用 <see cref="World.PlaybackRecordedCommands" />。
     /// </remarks>
     internal sealed class SystemGroupManager : DisposableObject
     {
@@ -30,6 +31,16 @@ namespace ExtenderApp.ECS.Systems
         /// 自世界开始以来的仿真帧序号，供 <see cref="SystemGroupUpdateContext" /> 传入系统；在「每帧逻辑」类调用末尾递增（见各更新路径说明）。
         /// </summary>
         private ulong frameIndex;
+
+        /// <summary>
+        /// 最近一次成功完成的固定步长累计时间（秒）。
+        /// </summary>
+        private double fixedTime;
+
+        /// <summary>
+        /// 已成功完成的固定步长更新数量。
+        /// </summary>
+        private ulong fixedTick;
 
         /// <summary>
         /// 自世界开始以来的累计仿真时间（秒），供 <see cref="SystemGroupUpdateContext" /> 传入系统。
@@ -96,6 +107,8 @@ namespace ExtenderApp.ECS.Systems
             _fixedGroup.OnCreate(ref createContext);
             frameIndex = 0;
             time = 0;
+            fixedTime = 0;
+            fixedTick = 0;
         }
 
         /// <summary>
@@ -119,15 +132,14 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 在单轮调度中依次执行每帧逻辑组与每帧呈现组，回放命令缓冲，并将 <see cref="time" /> 与 <see cref="frameIndex" /> 各推进一帧。
+        /// 在单轮调度中依次执行每帧逻辑组与每帧呈现组；每组结束后回放命令缓冲，并将 <see cref="time" /> 与 <see cref="frameIndex" /> 各推进一帧。
         /// </summary>
         /// <param name="deltaTime">本帧与上一帧之间的时间间隔（秒）。</param>
         public void OnUpdate(float deltaTime)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex);
-            _defaultFrameGroup.OnUpdate(ref updateContext);
-            _presentationFrameGroup.OnUpdate(ref updateContext);
-            _world?.PlaybackRecordedCommands();
+            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick);
+            RunGroupAndPlayback(_defaultFrameGroup, ref updateContext);
+            RunGroupAndPlayback(_presentationFrameGroup, ref updateContext);
             time += deltaTime;
             frameIndex++;
         }
@@ -154,9 +166,8 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="advanceTimeAndFrame">为 true 时在回放后将 <see cref="time" /> 增加 <paramref name="deltaTime" /> 且将 <see cref="frameIndex" /> 加一。</param>
         private void RunSingleFrameGroup(SystemSchedulerGroup group, float deltaTime, bool advanceTimeAndFrame)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex);
-            group.OnUpdate(ref updateContext);
-            _world?.PlaybackRecordedCommands();
+            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick);
+            RunGroupAndPlayback(group, ref updateContext);
             if (advanceTimeAndFrame)
             {
                 time += deltaTime;
@@ -165,14 +176,55 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 仅调度固定步长组并回放命令缓冲；不推进 <see cref="time" /> 与 <see cref="frameIndex" />（与每帧仿真时钟解耦）。
+        /// 调度固定步长组并回放命令缓冲；成功后推进固定步长时钟，不改变每帧仿真时钟。
         /// </summary>
         /// <param name="deltaTime">固定步长时间间隔（秒）。</param>
         public void OnFixedUpdate(float deltaTime)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex);
-            _fixedGroup.OnUpdate(ref updateContext);
-            _world?.PlaybackRecordedCommands();
+            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick);
+            RunGroupAndPlayback(_fixedGroup, ref updateContext);
+            fixedTime += deltaTime;
+            fixedTick++;
+        }
+
+        /// <summary>
+        /// 执行一个系统组后回放命令。即使系统组抛出异常，也尝试回放已提交的命令，避免它们静默延迟到后续更新。
+        /// </summary>
+        private void RunGroupAndPlayback(SystemSchedulerGroup group, ref SystemGroupUpdateContext updateContext)
+        {
+            Exception? updateException = null;
+            try
+            {
+                group.OnUpdate(ref updateContext);
+            }
+            catch (Exception ex)
+            {
+                updateException = ex;
+            }
+
+            Exception? playbackException = null;
+            try
+            {
+                _world?.PlaybackRecordedCommands();
+            }
+            catch (Exception ex)
+            {
+                playbackException = ex;
+            }
+
+            if (updateException is not null && playbackException is not null)
+            {
+                throw new AggregateException(
+                    "系统组更新与命令回放均失败。",
+                    updateException,
+                    playbackException);
+            }
+
+            if (updateException is not null)
+                ExceptionDispatchInfo.Capture(updateException).Throw();
+
+            if (playbackException is not null)
+                ExceptionDispatchInfo.Capture(playbackException).Throw();
         }
 
         /// <summary>

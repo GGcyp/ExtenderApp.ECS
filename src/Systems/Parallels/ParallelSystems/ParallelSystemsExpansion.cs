@@ -57,6 +57,10 @@ namespace ExtenderApp.ECS.Systems.Parallels
                     manager.AddWorkItem(provider.Rent(new JobEntityQuery(archetype, start, span), systemUpdateContext, system), barrier);
                 });
             }
+
+            // 安全模式把每次 AddParallelSystem 视为独立并行批次：批次内的分片并行，返回前全部完成。
+            if (manager.WaitForEachSubmission)
+                manager.WaitUntilJobsCompleted();
         }
 
         /// <summary>

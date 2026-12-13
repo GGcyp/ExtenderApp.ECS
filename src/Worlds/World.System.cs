@@ -153,17 +153,17 @@ namespace ExtenderApp.ECS
             => AddFixedUpdateSystem<TSystem>(typeof(TBarrier1), typeof(TBarrier2), typeof(TBarrier3));
 
         /// <summary>
-        /// 在单帧内完整驱动所有每帧系统组（含模拟与渲染组），回放命令缓冲，并将内部时间与 <see cref="SystemUpdateContext.FrameIndex"/> 的权威值各推进一帧。
+        /// 在单帧内完整驱动所有每帧系统组（含模拟与渲染组），每组结束后回放命令缓冲，并将内部时间与 <see cref="SystemUpdateContext.FrameIndex"/> 的权威值各推进一帧。
         /// </summary>
         /// <remarks>
-        /// 等价于先执行模拟阶段再执行呈现阶段的合并路径；若宿主需要「多倍模拟步 + 单次呈现」，请改用 <see cref="UpdateSimulation"/> 与 <see cref="UpdatePresentation"/>。
+        /// 逻辑组产生的结构命令会在呈现组运行前回放。若宿主需要「多倍模拟步 + 单次呈现」，请改用 <see cref="UpdateSimulation"/> 与 <see cref="UpdatePresentation"/>。
         /// </remarks>
         /// <param name="deltaTime">本帧与上一帧之间的时间间隔（秒）。</param>
         public void Update(float deltaTime)
             => RunGuarded(nameof(Update), deltaTime, SGManager.OnUpdate);
 
         /// <summary>
-        /// 驱动每帧逻辑组（<see cref="WorldSystemGroupNames.DefaultGroup"/>）；回放命令缓冲；推进世界累计时间与帧序号。
+        /// 驱动每帧逻辑组（<see cref="WorldSystemGroupNames.DefaultGroup"/>）；组结束后回放命令缓冲；推进世界累计时间与帧序号。
         /// </summary>
         /// <remarks>
         /// <see cref="SystemUpdateContext.FrameIndex"/> 与累计时间仅在此类「模拟 tick」调用后递增。典型宿主：同一墙钟帧内多次调用本方法进行固定步长或子步模拟，再调用一次 <see cref="UpdatePresentation"/>。
@@ -173,7 +173,7 @@ namespace ExtenderApp.ECS
             => RunGuarded(nameof(UpdateSimulation), deltaTime, SGManager.OnUpdateSimulation);
 
         /// <summary>
-        /// 仅驱动渲染每帧系统组；回放命令缓冲；不推进累计时间与帧序号。
+        /// 仅驱动渲染每帧系统组；组结束后回放命令缓冲；不推进累计时间与帧序号。
         /// </summary>
         /// <remarks>
         /// 呈现阶段使用的 <see cref="SystemUpdateContext.Time"/> 与 <see cref="SystemUpdateContext.FrameIndex"/> 为当前已模拟到的权威值，不会在呈现调用中额外递增。典型宿主：每个显示帧在若干次 <see cref="UpdateSimulation"/> 之后调用一次本方法。
@@ -183,7 +183,7 @@ namespace ExtenderApp.ECS
             => RunGuarded(nameof(UpdatePresentation), deltaTime, SGManager.OnUpdatePresentation);
 
         /// <summary>
-        /// 驱动固定步长系统组并回放命令缓冲。
+        /// 驱动固定步长系统组并回放命令缓冲；成功后推进 <see cref="SystemUpdateContext.FixedTime"/> 与 <see cref="SystemUpdateContext.FixedTick"/>。
         /// </summary>
         public void FixedUpdate(float deltaTime)
             => RunGuarded(nameof(FixedUpdate), deltaTime, SGManager.OnFixedUpdate);

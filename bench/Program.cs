@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BenchmarkDotNet.Running;
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Entities;
 
@@ -116,8 +117,14 @@ internal static class Program
         Console.WriteLine();
     }
 
-    private static void Main()
+    private static void Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--bdn")
+        {
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args.Skip(1).ToArray());
+            return;
+        }
+
         Console.WriteLine("Release, 每轮 5 次取最小");
         Console.WriteLine();
 

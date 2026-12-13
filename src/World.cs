@@ -74,7 +74,7 @@ namespace ExtenderApp.ECS
             CommandBuffer = new(ECStorage);
             CommandReader = new EntityCommandReader(ECStorage, EManager, AManager, EQManager, this);
 
-            PJManager = new ParallelJobManager(options.ParallelJobs);
+            PJManager = new ParallelJobManager(options.ParallelJobs, options.ParallelScheduling);
             SGManager = new();
 
             CreationTime = DateTime.UtcNow;

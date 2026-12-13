@@ -115,7 +115,9 @@ namespace ExtenderApp.ECS.Systems
                 world.EManager,
                 updateContext.DeltaTime,
                 updateContext.Time,
-                updateContext.FrameIndex);
+                updateContext.FrameIndex,
+                updateContext.FixedTime,
+                updateContext.FixedTick);
 
             List<Exception>? exceptions = null;
             foreach (var group in _groups)

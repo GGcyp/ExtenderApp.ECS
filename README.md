@@ -129,7 +129,7 @@ world.StopSystems();
 world.DestroySystems();
 ```
 
-`Update(float deltaTime)` 会驱动默认每帧系统组并在适当时机回放命令缓冲；固定步长逻辑可使用 `FixedUpdate`。
+`Update(float deltaTime)` 依次驱动逻辑组和呈现组，并在每组结束后回放命令缓冲，因此逻辑组通过命令创建或迁移的实体可被同一轮呈现组查询到。需要多次模拟、单次呈现时，可分别调用 `UpdateSimulation` 和 `UpdatePresentation`。固定步长逻辑可使用 `FixedUpdate`，并读取独立递增的 `SystemUpdateContext.FixedTime` / `FixedTick`；`Time` / `FrameIndex` 仍表示每帧仿真时钟。
 
 ---
 
@@ -196,6 +196,18 @@ world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); //
 
 ---
 
+## 性能基准
+
+基准项目位于 `bench/`。使用 BenchmarkDotNet 在 Release 配置运行组件访问、查询、50 组件原型遍历、结构迁移、实体创建、关系操作和系统更新基准：
+
+```powershell
+dotnet run --project bench/Bench.csproj -c Release -- --bdn --filter "*Benchmarks*"
+```
+
+结果（均值、误差范围与 GC 分配）写入仓库根目录的 `BenchmarkDotNet.Artifacts/results/`。当前使用短基准作快速对比；发布性能结论前，建议在固定硬件、固定 .NET Runtime 下延长运行时间，并单独补测并行调度、命令缓冲回放和大规模实体场景。
+
+---
+
 ## 作业屏障（并行系统前置依赖）
 
 并行作业提交即执行；若某个主线程系统需要读取先前提交作业的结果，可用「屏障」声明前置依赖：框架在该系统运行前等待指定屏障上的作业全部完成。
@@ -253,12 +265,13 @@ world.DestroyEntity(player, cascade: true);                      // 级联删除
 
 - 世界组件（WorldComponent，旧名 SharedComponent 已废弃）与 ECS 实体组件（Entity Component）的**类型不能相同**：同一个 `T` 不允许同时作为世界组件与实体组件使用。
 - 世界组件语义：每种类型一个 world 级单例值（按类型 Set 覆盖与读写），并非 Unity DOTS 中按值分 archetype 的 shared component；跨系统共享全局状态用它，实体分组请用普通组件。
-- 并行 worker 模式：`WorldOptions.ParallelJobs` 可选 `Disabled`（不启用并行）、`PerWorldWorkers`（默认，每 World 独立 worker 组，多 World 场景线程数随 World 数量增长）与 `GlobalSharedWorkers`（全部 World 共享进程级 worker 池，worker 数固定为处理器核数减一）。
+- 并行 worker 模式：`WorldOptions.ParallelJobs` 可选 `Disabled`（不启用并行）、`GlobalSharedWorkers`（默认，全部 World 共享进程级 worker 池，worker 数固定为处理器核数减一）与 `PerWorldWorkers`（显式选择后，每 World 创建独立 worker 组，多 World 场景线程数随 World 数量增长）。
+- 并行调度模式：`WorldOptions.ParallelScheduling` 默认是 `SafeSynchronous`，每次 `AddParallelSystem` 调用内部仍按分片并行，但返回前会等待本批次完成；`ManualBarriers` 保留异步提交，由调用方负责使用屏障同步依赖并保证并发访问安全。
 - 命令缓冲组件数据命令：`CommandBuffer.AddComponent/SetComponent(Entity, T)` 仅支持 `unmanaged` 结构体（含 `bool` 等基础字段的结构体可用）；含引用字段的结构体与 `class` 组件不支持带数据载荷的命令，可用无载荷的 `AddComponent<T>(Entity)`。
 - `CommandBuffer.ModifyComponent`：按掩码整体切换实体组件集合，回放时保留实体既有关系类型。
 - `SkipUnchanged`：在调用点捕获结构版本快照，遍历时跳过快照前未再被触碰的块/段；版本粒度按块（同一块内新增的实体会使整块进入遍历）。
 - 查询组件个数上限默认 8（`Query<T1,...,T8>`、`Deconstruct`、隐式转换与委托签名同上限）；可用 `tools/gen-arity.ps1 -Arity N` 重新生成（上限 64）。注意 `ValueTuple` 最多 8 个元素：9 元起元组隐式转换不可用，仅 `Deconstruct` 与单列转换。
-- 系统 `OnUpdate` 抛异常：调度组记录并继续执行剩余系统，作业排空后以 `AggregateException` 聚合抛出；屏障等待与作业执行异常立即抛出。
+- 系统 `OnUpdate` 抛异常：调度组记录并继续执行剩余系统，作业排空后以 `AggregateException` 聚合抛出；组结束时仍尝试回放已记录命令，避免命令静默滞留。逻辑组失败时本轮呈现组不会运行。若更新与回放均失败，会聚合两类异常；屏障等待与作业执行异常立即抛出。
 - 更新循环禁止重入：系统更新期间再次调用 `Update` / `UpdateSimulation` / `UpdatePresentation` / `FixedUpdate` 抛异常。
 - 错误与异常消息在库内倾向使用**简体中文**（便于阅读源码与日志）。
 - 若需发布 NuGet，可在 `ExtenderApp.ECS.csproj` 中补充包元数据（`PackageId`、`Authors`、`Description` 等）。

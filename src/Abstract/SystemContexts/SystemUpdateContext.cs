@@ -29,6 +29,16 @@ namespace ExtenderApp.ECS.Abstract
         public readonly ulong FrameIndex;
 
         /// <summary>
+        /// 最近一次成功完成的固定步长累计时间（秒）。仅由 FixedUpdate 推进。
+        /// </summary>
+        public readonly double FixedTime;
+
+        /// <summary>
+        /// 固定步长更新序号，从 0 起递增；在成功完成 FixedUpdate 后推进。
+        /// </summary>
+        public readonly ulong FixedTick;
+
+        /// <summary>
         /// 世界组件的注册与查找。
         /// </summary>
         private readonly WorldComponentManager _worldComponentManager;
@@ -57,6 +67,14 @@ namespace ExtenderApp.ECS.Abstract
         /// 由框架在更新阶段构造，注入共享组件、查询、命令缓冲、并行调度以及时间与帧信息。
         /// </summary>
         internal SystemUpdateContext(WorldComponentManager worldComponentManager, EntityQueryManager entityQueryManager, EntityCommandBuffer commandBuffer, ParallelJobManager parallelJobManager, EntityManager entityManager, float deltaTime, double time, ulong frameIndex)
+            : this(worldComponentManager, entityQueryManager, commandBuffer, parallelJobManager, entityManager, deltaTime, time, frameIndex, 0d, 0UL)
+        {
+        }
+
+        /// <summary>
+        /// 构造包含仿真时钟与固定步长时钟的更新上下文。
+        /// </summary>
+        internal SystemUpdateContext(WorldComponentManager worldComponentManager, EntityQueryManager entityQueryManager, EntityCommandBuffer commandBuffer, ParallelJobManager parallelJobManager, EntityManager entityManager, float deltaTime, double time, ulong frameIndex, double fixedTime, ulong fixedTick)
         {
             _worldComponentManager = worldComponentManager;
             _entityQueryManager = entityQueryManager;
@@ -67,6 +85,8 @@ namespace ExtenderApp.ECS.Abstract
             DeltaTime = deltaTime;
             Time = time;
             FrameIndex = frameIndex;
+            FixedTime = fixedTime;
+            FixedTick = fixedTick;
         }
 
         #region WorldComponent
@@ -220,7 +240,7 @@ namespace ExtenderApp.ECS.Abstract
         #region ParallelJob
 
         /// <summary>
-        /// 注册并行系统：查询匹配所有原型（组件列由系统委托签名在运行时解析）。
+        /// 注册并行系统：查询匹配所有原型（组件列由系统委托签名在运行时解析）。默认策略会等待本次并行批次完成后返回；可通过 WorldOptions 切换为手动屏障异步模式。
         /// </summary>
         public void AddParallelSystem<TSystem>(Type? barrier = null)
             where TSystem : struct, IParallelSystem
@@ -252,7 +272,7 @@ namespace ExtenderApp.ECS.Abstract
 
         /// <summary>
         /// 注册并行系统到屏障 <typeparamref name="TBarrier"/>：系统状态为 <c>default</c>。
-        /// 声明依赖该屏障的主线程系统在其运行前会等待本组作业全部完成。
+        /// 在 <see cref="WorldParallelSchedulingMode.ManualBarriers"/> 模式下，声明依赖该屏障的主线程系统在其运行前会等待本组作业全部完成；默认安全模式会在本次调用返回前完成作业。
         /// </summary>
         public void AddParallelSystem<TSystem, TBarrier>()
             where TSystem : struct, IParallelSystem

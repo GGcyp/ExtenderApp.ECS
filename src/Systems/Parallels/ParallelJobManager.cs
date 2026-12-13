@@ -17,6 +17,11 @@ namespace ExtenderApp.ECS.Systems
         private readonly bool _workersEnabled;
 
         /// <summary>
+        /// 为 true 时每次并行系统提交都会等待作业完成后返回。
+        /// </summary>
+        internal bool WaitForEachSubmission { get; }
+
+        /// <summary>
         /// 为 true 时作业交给进程级共享池执行；为 false 时使用本实例的私有通道与 worker。
         /// </summary>
         private readonly bool _useSharedPool;
@@ -67,9 +72,12 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         public int OutstandingJobs => _outstandingJobs;
 
-        public ParallelJobManager(WorldParallelJobsMode mode = WorldParallelJobsMode.PerWorldWorkers)
+        public ParallelJobManager(
+            WorldParallelJobsMode mode = WorldParallelJobsMode.GlobalSharedWorkers,
+            WorldParallelSchedulingMode schedulingMode = WorldParallelSchedulingMode.SafeSynchronous)
         {
             _workersEnabled = mode != WorldParallelJobsMode.Disabled;
+            WaitForEachSubmission = schedulingMode == WorldParallelSchedulingMode.SafeSynchronous;
             if (!_workersEnabled)
                 return;
 
