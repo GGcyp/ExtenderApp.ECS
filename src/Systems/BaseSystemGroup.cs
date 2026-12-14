@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Abstract;
+using ExtenderApp.ECS.Abstract;
 
 namespace ExtenderApp.ECS.Systems
 {
@@ -15,7 +15,7 @@ namespace ExtenderApp.ECS.Systems
     /// - 对于需要动态频繁变更子系统集合的场景，可在派生类内使用链表或维护一个可重建的数组以兼顾插入效率与热路径遍历性能；
     /// - 子类在重写方法时应尽量避免在热路径（每帧）中做大量分配或昂贵操作，以保持调度性能稳定。
     /// </summary>
-    internal class BaseSystemGroup : ISystemGroup
+    public class BaseSystemGroup : ISystemGroup
     {
         /// <summary>
         /// 当系统组被创建时调用。默认实现为空，派生类可覆盖用于初始化资源或子系统注册。

@@ -22,11 +22,51 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         internal Type[] AfterBarriers { get; }
 
-        protected SystemSchedulerContext(string name, ParallelJobManager? jobManager = null, Type[]? afterBarriers = null)
+        /// <summary>
+        /// 系统声明的屏障提交标记类型数组：调度期与等待声明建立静态依赖边。
+        /// </summary>
+        internal Type[] ProducesBarriers { get; }
+
+        /// <summary>
+        /// 是否允许在 OnUpdate 中直接对 World 进行结构修改。
+        /// </summary>
+        internal bool DirectStructuralChanges { get; }
+
+        /// <summary>
+        /// 本上下文的系统类型，用于解析顺序声明与重复注册校验。
+        /// </summary>
+        internal abstract Type SystemType { get; }
+
+        /// <summary>
+        /// 本系统是否已完成 OnStart（逐系统标记，异常重试时不重复启动）。
+        /// </summary>
+        internal bool Started { get; set; }
+
+        /// <summary>
+        /// 系统启用状态；禁用的系统在更新中跳过。
+        /// </summary>
+        internal bool Enabled { get; set; }
+
+        /// <summary>
+        /// 必须在本系统之前运行的系统类型。
+        /// </summary>
+        internal Type[] RunBeforeSystems { get; }
+
+        /// <summary>
+        /// 必须在本系统之后运行的系统类型。
+        /// </summary>
+        internal Type[] RunAfterSystems { get; }
+
+        protected SystemSchedulerContext(string name, ParallelJobManager? jobManager = null, SystemConfig config = default)
         {
             Name = name;
             JobManager = jobManager!;
-            AfterBarriers = afterBarriers ?? Array.Empty<Type>();
+            AfterBarriers = config.AfterBarriers is null ? Array.Empty<Type>() : (Type[])config.AfterBarriers.Clone();
+            ProducesBarriers = config.ProducesBarriers is null ? Array.Empty<Type>() : (Type[])config.ProducesBarriers.Clone();
+            DirectStructuralChanges = config.DirectStructuralChanges;
+            Enabled = true;
+            RunBeforeSystems = config.RunBeforeSystems is null ? Array.Empty<Type>() : (Type[])config.RunBeforeSystems.Clone();
+            RunAfterSystems = config.RunAfterSystems is null ? Array.Empty<Type>() : (Type[])config.RunAfterSystems.Clone();
         }
 
         /// <summary>
@@ -67,19 +107,29 @@ namespace ExtenderApp.ECS.Systems
     {
         private TSystem _system;
 
-        public SystemSchedulerContext(in TSystem system) : this(system, typeof(TSystem).Name, null, null)
+        /// <summary>
+        /// 本上下文的系统类型。
+        /// </summary>
+        internal override Type SystemType => typeof(TSystem);
+
+        public SystemSchedulerContext(in TSystem system) : this(system, typeof(TSystem).Name, null, default(SystemConfig))
         {
         }
 
-        public SystemSchedulerContext(in TSystem system, string name) : this(system, name, null, null)
+        public SystemSchedulerContext(in TSystem system, string name) : this(system, name, null, default(SystemConfig))
         {
         }
 
-        public SystemSchedulerContext(in TSystem system, ParallelJobManager? jobManager) : this(system, typeof(TSystem).Name, jobManager, null)
+        public SystemSchedulerContext(in TSystem system, ParallelJobManager? jobManager) : this(system, typeof(TSystem).Name, jobManager, default(SystemConfig))
         {
         }
 
-        public SystemSchedulerContext(in TSystem system, string name, ParallelJobManager? jobManager, Type[]? afterBarriers = null) : base(name, jobManager, afterBarriers)
+        public SystemSchedulerContext(in TSystem system, string name, ParallelJobManager? jobManager, Type[]? afterBarriers)
+            : this(system, name, jobManager, new SystemConfig { AfterBarriers = afterBarriers })
+        {
+        }
+
+        public SystemSchedulerContext(in TSystem system, string name, ParallelJobManager? jobManager, SystemConfig config) : base(name, jobManager, config)
             => _system = system;
 
         protected override void OnCreateProtected(ref SystemCreateContext createContext)

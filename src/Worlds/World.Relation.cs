@@ -109,7 +109,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntityWithRelation<T>(Entity target) where T : struct
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var relationType = RelationType.Create<T>();
             var relationMask = new RelationMask(relationType);

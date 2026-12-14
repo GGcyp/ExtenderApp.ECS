@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Queries;
+using ExtenderApp.ECS.Queries;
 
 namespace ExtenderApp.ECS.Accessors
 {
@@ -7,7 +7,7 @@ namespace ExtenderApp.ECS.Accessors
     /// </summary>
     internal struct ArchetypeAccessorEnumerator<T>
     {
-        internal readonly ulong _version;
+        private readonly ulong _version;
         private readonly ComponentType _componentType;
         private ArchetypeSegment? nextSegment;
 
@@ -19,7 +19,7 @@ namespace ExtenderApp.ECS.Accessors
         /// <summary>
         /// 使用给定的 Archetype 链表头和版本号初始化定位器实例。
         /// </summary>
-        internal ArchetypeAccessorEnumerator(ArchetypeSegment? nextSegment, ulong version)
+        internal ArchetypeAccessorEnumerator(ArchetypeSegment? nextSegment, ulong version = 0)
         {
             _componentType = ComponentType.Create<T>();
             _version = version;
@@ -42,7 +42,10 @@ namespace ExtenderApp.ECS.Accessors
                     continue;
                 }
 
-                Current = new(list, _version);
+                // 列与实体段对齐的原型按段版本过滤（与实体枚举器同一阈值），不对齐的原型该列全遍历。
+                Current = _version != 0 && archetype.AreColumnsAlignedWithEntities()
+                    ? new(list, archetype.Entities, _version)
+                    : new(list);
                 nextSegment = nextSegment.Next;
                 return true;
             }

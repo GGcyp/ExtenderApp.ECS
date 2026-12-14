@@ -17,6 +17,16 @@ namespace ExtenderApp.ECS
         private bool _updateInProgress;
 
         /// <summary>
+        /// Tick 累加器的固定步长余量（秒）。
+        /// </summary>
+        private float _fixedAccumulator;
+
+        /// <summary>
+        /// 当前更新阶段是否允许直接结构修改；由调度器在运行每个系统前后切换。
+        /// </summary>
+        private bool _directStructuralChangeAllowed;
+
+        /// <summary>
         /// 触发系统创建阶段。
         /// </summary>
         public void InitializeSystems()
@@ -51,6 +61,9 @@ namespace ExtenderApp.ECS
         public void StopSystems()
         {
             ThrowIfNotMainThread();
+            if (_updateInProgress)
+                throw new InvalidOperationException("禁止在系统更新期间调用 StopSystems。");
+
             if (!_systemsStarted)
                 return;
 
@@ -64,6 +77,9 @@ namespace ExtenderApp.ECS
         public void DestroySystems()
         {
             ThrowIfNotMainThread();
+            if (_updateInProgress)
+                throw new InvalidOperationException("禁止在系统更新期间调用 DestroySystems。");
+
             if (!_systemsCreated)
                 return;
 
@@ -82,7 +98,17 @@ namespace ExtenderApp.ECS
         /// </summary>
         /// <param name="afterBarriers">系统声明的前置作业屏障标记类型（如 <c>typeof(PhysicsBarrier)</c>）；运行前等待这些屏障上的并行作业完成。</param>
         public void AddDefaultFrameSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
-            => SGManager.AddSystem<TSystem>(WorldSystemGroupNames.DefaultGroup, afterBarriers);
+            => AddDefaultFrameSystem<TSystem>(new SystemConfig { AfterBarriers = afterBarriers });
+
+        /// <summary>
+        /// 按完整调度配置向默认每帧组注册系统。
+        /// </summary>
+        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
+        public void AddDefaultFrameSystem<TSystem>(in SystemConfig config = default) where TSystem : ISystem, new()
+        {
+            ThrowIfUpdateInProgress();
+            SGManager.AddSystem<TSystem>(WorldSystemGroupNames.DefaultGroup, config);
+        }
 
         /// <summary>
         /// 向默认每帧组注册系统，并声明其依赖屏障 <typeparamref name="TBarrier"/>（该屏障上的并行作业完成后才运行本系统）。
@@ -107,7 +133,17 @@ namespace ExtenderApp.ECS
         /// </summary>
         /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
         public void AddRenderingFrameSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
-            => SGManager.AddSystem<TSystem>(WorldSystemGroupNames.PresentationGroup, afterBarriers);
+            => AddRenderingFrameSystem<TSystem>(new SystemConfig { AfterBarriers = afterBarriers });
+
+        /// <summary>
+        /// 按完整调度配置向呈现每帧组注册系统。
+        /// </summary>
+        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
+        public void AddRenderingFrameSystem<TSystem>(in SystemConfig config = default) where TSystem : ISystem, new()
+        {
+            ThrowIfUpdateInProgress();
+            SGManager.AddSystem<TSystem>(WorldSystemGroupNames.PresentationGroup, config);
+        }
 
         /// <summary>
         /// 向呈现每帧组注册系统，并声明其依赖屏障 <typeparamref name="TBarrier"/>。
@@ -132,7 +168,17 @@ namespace ExtenderApp.ECS
         /// </summary>
         /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
         public void AddFixedUpdateSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
-            => SGManager.AddFixedSystem<TSystem>(afterBarriers);
+            => AddFixedUpdateSystem<TSystem>(new SystemConfig { AfterBarriers = afterBarriers });
+
+        /// <summary>
+        /// 按完整调度配置向固定步长组注册系统。
+        /// </summary>
+        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
+        public void AddFixedUpdateSystem<TSystem>(in SystemConfig config = default) where TSystem : ISystem, new()
+        {
+            ThrowIfUpdateInProgress();
+            SGManager.AddFixedSystem<TSystem>(config);
+        }
 
         /// <summary>
         /// 向固定步长组注册系统，并声明其依赖屏障 <typeparamref name="TBarrier"/>。
@@ -180,7 +226,13 @@ namespace ExtenderApp.ECS
         /// </remarks>
         /// <param name="deltaTime">本呈现步的时间间隔（秒），供渲染侧计算插值等用途。</param>
         public void UpdatePresentation(float deltaTime)
-            => RunGuarded(nameof(UpdatePresentation), deltaTime, SGManager.OnUpdatePresentation);
+            => UpdatePresentation(deltaTime, 1f);
+
+        /// <summary>
+        /// 驱动呈现组，并传入插值因子 <paramref name="alpha"/>（累加器余量 / 固定步长）。
+        /// </summary>
+        public void UpdatePresentation(float deltaTime, float alpha)
+            => RunGuarded(nameof(UpdatePresentation), deltaTime, d => SGManager.OnUpdatePresentation(d, alpha));
 
         /// <summary>
         /// 驱动固定步长系统组并回放命令缓冲；成功后推进 <see cref="SystemUpdateContext.FixedTime"/> 与 <see cref="SystemUpdateContext.FixedTick"/>。
@@ -189,11 +241,33 @@ namespace ExtenderApp.ECS
             => RunGuarded(nameof(FixedUpdate), deltaTime, SGManager.OnFixedUpdate);
 
         /// <summary>
+        /// 单墙钟帧驱动：累加器按 <see cref="WorldOptions.FixedDeltaTime"/> 拆分执行 N 次固定步长逻辑，
+        /// 随后以插值因子 alpha（累加器余量 / 固定步长）驱动一次呈现组。
+        /// </summary>
+        /// <param name="deltaTime">本墙钟帧与上一帧的时间间隔（秒）。</param>
+        public void Tick(float deltaTime)
+        {
+            ThrowIfNotMainThread();
+            _fixedAccumulator += deltaTime;
+            float fixedDelta = Options.FixedDeltaTime;
+            while (_fixedAccumulator >= fixedDelta)
+            {
+                FixedUpdate(fixedDelta);
+                _fixedAccumulator -= fixedDelta;
+            }
+
+            UpdatePresentation(deltaTime, fixedDelta > 0 ? _fixedAccumulator / fixedDelta : 0f);
+        }
+
+        /// <summary>
         /// 更新入口的统一前置检查与重入防护：线程校验、生命周期校验、重入标志置位，异常后复位。
         /// </summary>
         private void RunGuarded(string operationName, float deltaTime, Action<float> update)
         {
             ThrowIfNotMainThread();
+            if (_faulted)
+                throw new InvalidOperationException($"World“{Name}”处于故障状态（FaultWorld 策略），请调用 ResetAfterFault 后重试。");
+
             ThrowIfSystemsRunning(operationName);
             if (_updateInProgress)
                 throw new InvalidOperationException("禁止在系统更新期间重入 World 更新循环。");
@@ -216,6 +290,51 @@ namespace ExtenderApp.ECS
                 throw new InvalidOperationException(
                     $"{operationName} 前须先依次调用 InitializeSystems 与 StartSystems。");
             }
+        }
+
+        private void ThrowIfUpdateInProgress()
+        {
+            ThrowIfNotMainThread();
+            if (_updateInProgress)
+                throw new InvalidOperationException("禁止在系统更新期间注册系统。");
+        }
+
+        /// <summary>
+        /// 启用或禁用指定系统（禁用的系统在更新中跳过）。
+        /// </summary>
+        public void SetSystemEnabled<TSystem>(bool enabled) where TSystem : ISystem
+        {
+            ThrowIfNotMainThread();
+            if (_updateInProgress)
+                throw new InvalidOperationException("禁止在系统更新期间启用/禁用系统。");
+
+            SGManager.SetSystemEnabled<TSystem>(enabled);
+        }
+
+        /// <summary>
+        /// 创建自定义系统组（在呈现组之后运行，每组结束后回放命令缓冲）。
+        /// 若系统已初始化/启动，新组会立即执行对应生命周期阶段。
+        /// </summary>
+        public SystemSchedulerGroup AddSystemGroup(string name)
+        {
+            ThrowIfNotMainThread();
+            if (_updateInProgress)
+                throw new InvalidOperationException("禁止在系统更新期间添加系统组。");
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("系统组名不能为空。", nameof(name));
+
+            var group = new SystemSchedulerGroup(name);
+            SGManager.AddSystemGroup(group);
+
+            if (_systemsCreated)
+            {
+                SystemGroupCreateContext createContext = new(this);
+                group.OnCreate(ref createContext);
+                if (_systemsStarted)
+                    group.OnStart();
+            }
+
+            return group;
         }
     }
 }

@@ -63,6 +63,16 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
+        /// 用户自定义系统组列表：在呈现组之后运行，每组结束后回放命令缓冲。
+        /// </summary>
+        private readonly List<SystemSchedulerGroup> _extraGroups = new();
+
+        /// <summary>
+        /// 添加自定义系统组；返回的组可继续 AddSystem 注册系统。
+        /// </summary>
+        public void AddSystemGroup(SystemSchedulerGroup group) => _extraGroups.Add(group);
+
+        /// <summary>
         /// 按组名将系统注册到对应的内置组之一。
         /// </summary>
         /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
@@ -70,8 +80,18 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
         /// <exception cref="ArgumentException">当 <paramref name="name" /> 不是已知的内置组名时抛出。</exception>
         public void AddSystem<TSystem>(string name, params Type[]? afterBarriers) where TSystem : ISystem, new()
+            => AddSystem<TSystem>(name, new SystemConfig { AfterBarriers = afterBarriers });
+
+        /// <summary>
+        /// 按完整调度配置将系统注册到指定的内置组之一。
+        /// </summary>
+        /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
+        /// <param name="name">须为 <see cref="WorldSystemGroupNames" /> 中之一。</param>
+        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
+        /// <exception cref="ArgumentException">当 <paramref name="name" /> 不是已知的内置组名时抛出。</exception>
+        public void AddSystem<TSystem>(string name, in SystemConfig config) where TSystem : ISystem, new()
         {
-            SystemSchedulerContext<TSystem> context = new(new TSystem(), typeof(TSystem).Name, null, afterBarriers);
+            SystemSchedulerContext<TSystem> context = new(new TSystem(), typeof(TSystem).Name, null, config);
             if (name == WorldSystemGroupNames.DefaultGroup)
                 _defaultFrameGroup.AddSystem(context);
             else if (name == WorldSystemGroupNames.PresentationGroup)
@@ -88,9 +108,17 @@ namespace ExtenderApp.ECS.Systems
         /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
         /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
         public void AddFixedSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
+            => AddFixedSystem<TSystem>(new SystemConfig { AfterBarriers = afterBarriers });
+
+        /// <summary>
+        /// 按完整调度配置向固定步长组注册系统。
+        /// </summary>
+        /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
+        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
+        public void AddFixedSystem<TSystem>(in SystemConfig config) where TSystem : ISystem, new()
         {
             var system = new TSystem();
-            SystemSchedulerContext<TSystem> context = new(in system, typeof(TSystem).Name, null, afterBarriers);
+            SystemSchedulerContext<TSystem> context = new(in system, typeof(TSystem).Name, null, config);
             _fixedGroup.AddSystem(context);
         }
 
@@ -105,6 +133,8 @@ namespace ExtenderApp.ECS.Systems
             _defaultFrameGroup.OnCreate(ref createContext);
             _presentationFrameGroup.OnCreate(ref createContext);
             _fixedGroup.OnCreate(ref createContext);
+            foreach (var group in _extraGroups)
+                group.OnCreate(ref createContext);
             frameIndex = 0;
             time = 0;
             fixedTime = 0;
@@ -119,6 +149,8 @@ namespace ExtenderApp.ECS.Systems
             _defaultFrameGroup.OnStart();
             _presentationFrameGroup.OnStart();
             _fixedGroup.OnStart();
+            foreach (var group in _extraGroups)
+                group.OnStart();
         }
 
         /// <summary>
@@ -129,6 +161,8 @@ namespace ExtenderApp.ECS.Systems
             _defaultFrameGroup.OnStop();
             _presentationFrameGroup.OnStop();
             _fixedGroup.OnStop();
+            foreach (var group in _extraGroups)
+                group.OnStop();
         }
 
         /// <summary>
@@ -137,9 +171,11 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="deltaTime">本帧与上一帧之间的时间间隔（秒）。</param>
         public void OnUpdate(float deltaTime)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick);
+            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick, 1f);
             RunGroupAndPlayback(_defaultFrameGroup, ref updateContext);
             RunGroupAndPlayback(_presentationFrameGroup, ref updateContext);
+            foreach (var group in _extraGroups)
+                RunGroupAndPlayback(group, ref updateContext);
             time += deltaTime;
             frameIndex++;
         }
@@ -149,14 +185,14 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         /// <param name="deltaTime">本模拟步的时间间隔（秒）。</param>
         public void OnUpdateSimulation(float deltaTime)
-            => RunSingleFrameGroup(_defaultFrameGroup, deltaTime, advanceTimeAndFrame: true);
+            => RunSingleFrameGroup(_defaultFrameGroup, deltaTime, 1f, advanceTimeAndFrame: true);
 
         /// <summary>
         /// 仅调度每帧呈现组并回放命令缓冲；不修改 <see cref="time" /> 与 <see cref="frameIndex" />。
         /// </summary>
         /// <param name="deltaTime">本呈现步的时间间隔（秒）。</param>
-        public void OnUpdatePresentation(float deltaTime)
-            => RunSingleFrameGroup(_presentationFrameGroup, deltaTime, advanceTimeAndFrame: false);
+        public void OnUpdatePresentation(float deltaTime, float alpha)
+            => RunSingleFrameGroup(_presentationFrameGroup, deltaTime, alpha, advanceTimeAndFrame: false);
 
         /// <summary>
         /// 对单个每帧组执行一次更新并回放命令缓冲；按标志决定是否推进累计时间与帧序号。
@@ -164,9 +200,9 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="group">要调度的每帧组。</param>
         /// <param name="deltaTime">本步时间间隔（秒）。</param>
         /// <param name="advanceTimeAndFrame">为 true 时在回放后将 <see cref="time" /> 增加 <paramref name="deltaTime" /> 且将 <see cref="frameIndex" /> 加一。</param>
-        private void RunSingleFrameGroup(SystemSchedulerGroup group, float deltaTime, bool advanceTimeAndFrame)
+        private void RunSingleFrameGroup(SystemSchedulerGroup group, float deltaTime, float alpha, bool advanceTimeAndFrame)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick);
+            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick, alpha);
             RunGroupAndPlayback(group, ref updateContext);
             if (advanceTimeAndFrame)
             {
@@ -181,7 +217,7 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="deltaTime">固定步长时间间隔（秒）。</param>
         public void OnFixedUpdate(float deltaTime)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick);
+            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick, 1f);
             RunGroupAndPlayback(_fixedGroup, ref updateContext);
             fixedTime += deltaTime;
             fixedTick++;
@@ -235,7 +271,22 @@ namespace ExtenderApp.ECS.Systems
             _defaultFrameGroup.OnDestroy();
             _presentationFrameGroup.OnDestroy();
             _fixedGroup.OnDestroy();
+            foreach (var group in _extraGroups)
+                group.OnDestroy();
             _world = null;
+        }
+
+        /// <summary>
+        /// 按系统类型设置启用状态；系统未注册到任何内置组时抛出异常。
+        /// </summary>
+        public void SetSystemEnabled<TSystem>(bool enabled) where TSystem : ISystem
+        {
+            if (_defaultFrameGroup.TrySetSystemEnabled(typeof(TSystem), enabled) ||
+                _presentationFrameGroup.TrySetSystemEnabled(typeof(TSystem), enabled) ||
+                _fixedGroup.TrySetSystemEnabled(typeof(TSystem), enabled))
+                return;
+
+            throw new InvalidOperationException($"系统 {typeof(TSystem).Name} 未注册到任何系统组。");
         }
     }
 }

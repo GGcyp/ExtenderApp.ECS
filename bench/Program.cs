@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Running;
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Entities;
@@ -121,7 +123,11 @@ internal static class Program
     {
         if (args.Length > 0 && args[0] == "--bdn")
         {
-            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args.Skip(1).ToArray());
+            var benchmarkArgs = args.Skip(1).ToList();
+            bool runOnce = benchmarkArgs.Remove("--once");
+            var config = ManualConfig.Create(DefaultConfig.Instance)
+                .AddJob(runOnce ? Job.Dry.WithWarmupCount(0).WithIterationCount(1) : Job.ShortRun);
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(benchmarkArgs.ToArray(), config);
             return;
         }
 

@@ -55,8 +55,8 @@ namespace ExtenderApp.ECS.Components
         /// <param name="component"> 要写入的组件值。 </param>
         public void SetComponent<T>(T component)
         {
-            if (TryValidateRow() &&
-                ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
+            ThrowIfRowInvalid();
+            if (ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
                 Manager.TryFindChunkForGlobalIndex(position, GlobalIndex, out var chunk, out int localIndex) &&
                 chunk is ArchetypeChunk<T> c)
             {
@@ -74,8 +74,8 @@ namespace ExtenderApp.ECS.Components
         /// <returns> 组件值。 </returns>
         public T GetComponent<T>()
         {
-            if (TryValidateRow() &&
-                ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
+            ThrowIfRowInvalid();
+            if (ComponentTypes.TryGetEncodedPosition<T>(out var position) &&
                 Manager.TryFindChunkForGlobalIndex(position, GlobalIndex, out var chunk, out int localIndex) &&
                 chunk is ArchetypeChunk<T> c)
             {
@@ -96,6 +96,15 @@ namespace ExtenderApp.ECS.Components
 
             return Manager.Entities.TryFindLocalIndexForGlobalIndex(GlobalIndex, out var localIndex, out var chunkIndex) &&
                    Manager.Entities.Span[chunkIndex].Entities[localIndex] == Entity;
+        }
+
+        /// <summary>
+        /// 校验当前句柄指向的行仍属于其记录的实体；实体被销毁、迁移或行被其它实体占用时抛出异常。
+        /// </summary>
+        private void ThrowIfRowInvalid()
+        {
+            if (!TryValidateRow())
+                throw new InvalidOperationException("组件句柄已失效（实体可能已被销毁或组件已被移除）。");
         }
 
         /// <summary>

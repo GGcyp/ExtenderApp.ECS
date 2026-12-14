@@ -74,7 +74,7 @@ namespace ExtenderApp.ECS
             CommandBuffer = new(ECStorage);
             CommandReader = new EntityCommandReader(ECStorage, EManager, AManager, EQManager, this);
 
-            PJManager = new ParallelJobManager(options.ParallelJobs, options.ParallelScheduling);
+            PJManager = new ParallelJobManager(options.ParallelJobs, options.ParallelScheduling, options.JobTimeoutMs);
             SGManager = new();
 
             CreationTime = DateTime.UtcNow;
@@ -88,13 +88,53 @@ namespace ExtenderApp.ECS
             if (PJManager.OutstandingJobs != 0)
                 throw new InvalidOperationException("存在未完成的并行作业，禁止回放命令缓冲。请先等待并行作业全部完成。");
 
-            CommandReader.ReadCommands();
+            _directStructuralChangeAllowed = true;
+            try
+            {
+                CommandReader.ReadCommands();
+            }
+            finally
+            {
+                _directStructuralChangeAllowed = false;
+            }
         }
 
         internal void ThrowIfNotMainThread()
         {
             if (Environment.CurrentManagedThreadId != OwnerThreadId)
                 throw new InvalidOperationException("只能在创建 World 的线程调用该方法。");
+        }
+
+        /// <summary>
+        /// 校验当前线程为主线程，且系统更新阶段允许直接结构修改。
+        /// </summary>
+        internal void ThrowIfStructuralChangeForbidden()
+        {
+            ThrowIfNotMainThread();
+            if (_updateInProgress && !_directStructuralChangeAllowed)
+                throw new InvalidOperationException("当前系统未声明直接结构修改（SystemConfig.DirectStructuralChanges）。请改用 CommandBuffer 延迟修改，或在注册系统时声明该权限。");
+        }
+
+        /// <summary>
+        /// 设置当前更新是否允许直接结构修改（调度器在运行每个系统前后调用）。
+        /// </summary>
+        internal void SetDirectStructuralChangesAllowed(bool allowed)
+            => _directStructuralChangeAllowed = allowed;
+
+        /// <summary>
+        /// 世界故障标志：FaultWorld 策略下系统异常后置位，后续更新入口抛出，直到 <see cref="ResetAfterFault" />。
+        /// </summary>
+        private volatile bool _faulted;
+
+        internal void SetFaulted() => _faulted = true;
+
+        /// <summary>
+        /// 清除故障状态（FaultWorld 策略），使世界可继续更新。
+        /// </summary>
+        public void ResetAfterFault()
+        {
+            ThrowIfNotMainThread();
+            _faulted = false;
         }
 
         protected override void DisposeManagedResources()
@@ -109,6 +149,17 @@ namespace ExtenderApp.ECS
             {
                 SGManager.OnDestroy();
                 _systemsCreated = false;
+            }
+
+            try
+            {
+                // 先排空在途并行作业再释放调度器，避免遗留作业完成后触碰已释放的完成事件。
+                PJManager.WaitUntilJobsCompleted();
+            }
+            catch (Exception ex)
+            {
+                // 销毁路径不因排空失败（超时或作业异常）阻断释放流程；剩余作业的完成回调对已释放事件容错。
+                System.Diagnostics.Debug.WriteLine($"World“{Name}”销毁时排空并行作业失败：{ex}");
             }
 
             PJManager.Dispose();

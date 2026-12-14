@@ -165,7 +165,7 @@ namespace ExtenderApp.ECS.Queries
 
                     var chunkAccessorEnumCtor = chunkAccessorEnumType.GetConstructor(
                         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
-                        new[] { listType, typeof(ulong), typeof(int), typeof(int) }, null)
+                        new[] { listType, typeof(int), typeof(int) }, null)
                         ?? throw new InvalidOperationException($"未找到 {chunkAccessorEnumType} 的切片构造函数。");
                     var chunkEnumCtor = chunkEnumType.GetConstructor(
                         BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
@@ -180,7 +180,6 @@ namespace ExtenderApp.ECS.Queries
                         Expression.New(chunkEnumCtor,
                             Expression.New(chunkAccessorEnumCtor,
                                 listVar,
-                                Expression.Constant(0UL),
                                 GetJobQueryProperty(queryParam, nameof(JobEntityQuery.StartSegmentIndex)),
                                 GetJobQueryProperty(queryParam, nameof(JobEntityQuery.SegmentSpan))))));
                 }

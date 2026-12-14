@@ -271,7 +271,7 @@ public sealed class WorldRelationTests
         world.AddRelation<TestChildOf>(other, world.CreateEntity());
 
         // 模拟系统 OnUpdate 上下文（内部构造，测试程序集可见）
-        var ctx = new SystemUpdateContext(world.WCManager, world.EQManager, world.CommandBuffer, world.PJManager, world.EManager, 0f, 0d, 0UL);
+        var ctx = new SystemUpdateContext(world.WCManager, world.EQManager, world.CommandBuffer, world.PJManager, world.EManager, world, 0f, 0d, 0UL);
 
         int count = 0;
         foreach (var entity in ctx.GetEntitiesWithRelation<TestChildOf>(parent))

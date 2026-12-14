@@ -62,54 +62,64 @@ namespace ExtenderApp.ECS.Commands
         /// </summary>
         public void ReadCommands()
         {
-            _tempList.Clear();
-            while (_storage.TryPopChunk(out var chunk))
+            _storage.FreezeForPlayback();
+            try
             {
-                _tempList.Add(chunk);
-            }
-
-            var current = _storage.CurrentChunk;
-            bool hasCurrent = false;
-
-            // sealed 是栈结构，反向解析以恢复时间顺序
-            for (int i = _tempList.Count - 1; i >= 0; i--)
-            {
-                var c = _tempList[i];
-                if (ReferenceEquals(c, current))
+                _tempList.Clear();
+                while (_storage.TryPopChunk(out var chunk))
                 {
-                    hasCurrent = true;
-                    continue;
+                    _tempList.Add(chunk);
                 }
 
-                ParseChunk(c, c.UsedBytes);
-            }
+                var current = _storage.CurrentChunk;
+                bool hasCurrent = false;
 
-            // current 最后解析
-            if (hasCurrent)
-            {
-                ParseChunk(current, current.UsedBytes);
-            }
-
-            // 释放 sealed，重置 current
-            bool resetCurrent = false;
-            for (int i = 0; i < _tempList.Count; i++)
-            {
-                var c = _tempList[i];
-                if (!resetCurrent && ReferenceEquals(c, current))
+                // sealed 是栈结构，反向解析以恢复时间顺序
+                for (int i = _tempList.Count - 1; i >= 0; i--)
                 {
-                    _storage.ResetCurrentChunkAfterRead();
-                    resetCurrent = true;
-                }
-                else
-                {
-                    c.Dispose();
-                }
-            }
-            _tempList.Clear();
+                    var c = _tempList[i];
+                    if (ReferenceEquals(c, current))
+                    {
+                        hasCurrent = true;
+                        continue;
+                    }
 
-            // 一轮读取结束，清理映射状态
-            _storage.Clear();
-            _virtualToRealities.Clear();
+                    ParseChunk(c, c.UsedBytes);
+                }
+
+                // current 最后解析
+                if (hasCurrent)
+                {
+                    ParseChunk(current, current.UsedBytes);
+                }
+
+                // 释放 sealed，重置 current
+                bool resetCurrent = false;
+                for (int i = 0; i < _tempList.Count; i++)
+                {
+                    var c = _tempList[i];
+                    if (!resetCurrent && ReferenceEquals(c, current))
+                    {
+                        // 冻结期写入可能把 current 换下（已入封存链表）：仍为 current 才重置游标，否则交下一轮回放处理。
+                        if (ReferenceEquals(current, _storage.CurrentChunk))
+                            _storage.ResetCurrentChunkAfterRead(current);
+                        resetCurrent = true;
+                    }
+                    else
+                    {
+                        c.Dispose();
+                    }
+                }
+                _tempList.Clear();
+
+                // 一轮读取结束，清理映射状态
+                _storage.Clear();
+                _virtualToRealities.Clear();
+            }
+            finally
+            {
+                _storage.UnfreezeAfterPlayback();
+            }
         }
 
         /// <summary>

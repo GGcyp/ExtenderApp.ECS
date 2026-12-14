@@ -41,7 +41,11 @@ namespace ExtenderApp.ECS.Accessors
             if (nextSegment == null)
                 return false;
 
-            Current = new(nextSegment.Archetype, _version);
+            var archetype = nextSegment.Archetype;
+            // 列与实体段不对齐的原型不做跳过（与列枚举器决策一致），避免行错位。
+            Current = _version != 0 && !archetype.AreColumnsAlignedWithEntities()
+                ? new(archetype)
+                : new(archetype, _version);
             nextSegment = nextSegment.Next;
             return true;
         }

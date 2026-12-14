@@ -23,7 +23,6 @@ internal struct Velocity
 /// 常见组件访问与查询路径。数据初始化在基准计时以外完成。
 /// </summary>
 [MemoryDiagnoser]
-[ShortRunJob]
 public class CoreBenchmarks
 {
     [Params(1_000, 10_000)]
@@ -151,7 +150,6 @@ internal struct FiftyComponentRelation
 /// 测量 50 列 Archetype 的单列/八列遍历及关系迁移成本。
 /// </summary>
 [MemoryDiagnoser]
-[ShortRunJob]
 public class FiftyComponentBenchmarks
 {
     [Params(1_000, 10_000)]
@@ -241,7 +239,6 @@ public class FiftyComponentBenchmarks
 /// 对比逐个与批量创建空实体；World 构造和释放均计入完整创建场景。
 /// </summary>
 [MemoryDiagnoser]
-[ShortRunJob]
 public class EntityCreationBenchmarks
 {
     [Params(1_000, 10_000)]
@@ -274,7 +271,6 @@ internal struct BenchRelation
 /// 关系目标读写与按目标枚举。每个基准的状态在迭代开始前恢复。
 /// </summary>
 [MemoryDiagnoser]
-[ShortRunJob]
 public class RelationOperationBenchmarks
 {
     [Params(1_000, 10_000)]
@@ -396,7 +392,6 @@ internal struct IncrementSerialSystem : ISystem
 /// 每次调用批量驱动 64 帧，比较主线程遍历与两种并行提交策略。
 /// </summary>
 [MemoryDiagnoser]
-[ShortRunJob]
 public class SystemUpdateBenchmarks
 {
     private const int FramesPerInvocation = 64;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Channels;
@@ -77,17 +78,20 @@ namespace ExtenderApp.ECS.Systems
 
         private static async Task WorkerLoop(ChannelReader<ParallelJobWorkItem> reader)
         {
-            try
+            while (await reader.WaitToReadAsync().ConfigureAwait(false))
             {
-                while (await reader.WaitToReadAsync().ConfigureAwait(false))
+                while (reader.TryRead(out var task))
                 {
-                    while (reader.TryRead(out var task))
+                    try
+                    {
                         ExecuteWorkItem(task);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 作业级异常隔离：单件作业收尾路径的异常不得终止全局 worker（worker 是进程级不可再生资源），记录后继续消费。
+                        Debug.WriteLine($"全局 worker 执行作业收尾时出现异常：{ex}");
+                    }
                 }
-            }
-            catch (Exception)
-            {
-                // 作业异常已在 ExecuteWorkItem 中记录；此处仅兜底通道基础设施异常，全局池不因异常退出。
             }
         }
     }

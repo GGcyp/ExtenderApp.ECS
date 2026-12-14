@@ -204,7 +204,13 @@ world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); //
 dotnet run --project bench/Bench.csproj -c Release -- --bdn --filter "*Benchmarks*"
 ```
 
-结果（均值、误差范围与 GC 分配）写入仓库根目录的 `BenchmarkDotNet.Artifacts/results/`。当前使用短基准作快速对比；发布性能结论前，建议在固定硬件、固定 .NET Runtime 下延长运行时间，并单独补测并行调度、命令缓冲回放和大规模实体场景。
+快速检查指定场景：所选方法的每个参数组合不预热、只实测一遍：
+
+```powershell
+dotnet run --project bench/Bench.csproj -c Release -- --bdn --once --filter "*FiftyComponentBenchmarks.QueryOneColumnReadWrite*"
+```
+
+结果（均值、误差范围与 GC 分配）写入仓库根目录的 `BenchmarkDotNet.Artifacts/results/`。`--once` 适合快速检查，不适合据此判断性能差异；发布性能结论前，建议在固定硬件、固定 .NET Runtime 下使用默认短基准或更长运行时间，并单独补测并行调度、命令缓冲回放和大规模实体场景。
 
 ---
 

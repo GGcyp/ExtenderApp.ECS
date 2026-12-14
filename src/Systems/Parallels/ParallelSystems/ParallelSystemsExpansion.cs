@@ -40,13 +40,21 @@ namespace ExtenderApp.ECS.Systems.Parallels
             if (head == null)
                 return;
 
+            // 先校验并行是否启用，避免租用工作项后再抛异常导致池项泄漏。
+            if (!manager.WorkersEnabled)
+                throw new InvalidOperationException(
+                    "当前 World 未启用并行作业调度。请使用 WorldOptions 配置 WorldParallelJobsMode.PerWorldWorkers 或 GlobalSharedWorkers，或不要调度 IParallelSystem 工作。");
+
             var provider = ParallelSystemProvider.Get<TSystem>();
 
             foreach (var archetypeSegment in head)
             {
                 var archetype = archetypeSegment.Archetype;
                 int total = archetype.Entities.Count;
-                if (total == 0 || !AreAllColumnsAligned(archetype))
+                if (total == 0)
+                    continue;
+
+                if (!AreAllColumnsAligned(archetype))
                 {
                     manager.AddWorkItem(provider.Rent(new JobEntityQuery(archetype), systemUpdateContext, system), barrier);
                     continue;
@@ -67,22 +75,6 @@ namespace ExtenderApp.ECS.Systems.Parallels
         /// 检查原型所有组件列的块段是否与实体段一一对齐。 空组件（tag）列没有块列表，视为恒对齐。
         /// </summary>
         internal static bool AreAllColumnsAligned(Archetype archetype)
-        {
-            var mask = archetype.ComponentMask;
-            var entities = archetype.Entities;
-            foreach (var componentType in mask)
-            {
-                if (componentType.IsEmptyComponent)
-                    continue;
-
-                if (!mask.TryGetEncodedPosition(componentType, out int column) ||
-                    !archetype.TryGetChunkList(column, out var chunkList) ||
-                    chunkList == null ||
-                    chunkList.Count != entities.Count)
-                    return false;
-            }
-
-            return true;
-        }
+            => archetype.AreColumnsAlignedWithEntities();
     }
 }

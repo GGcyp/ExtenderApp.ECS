@@ -18,7 +18,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity(ComponentMask mask)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (mask.IsEmpty)
                 throw new ArgumentException("组件掩码不能为空；无组件实体请使用 CreateEntity()。", nameof(mask));
 
@@ -34,7 +34,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity(Archetype archetype)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             ArgumentNullException.ThrowIfNull(archetype, nameof(archetype));
 
             return CreateEntityPrivate(archetype);
@@ -58,7 +58,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             return EManager.CreateEntity();
         }
 
@@ -69,7 +69,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void CreateEntity(Span<Entity> entities)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (entities.IsEmpty)
                 return;
             EManager.CreateEntity(entities);
@@ -82,7 +82,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void CreateEntity(Entity[] entities)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             CreateEntity(entities.AsSpan());
         }
 
@@ -95,7 +95,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity<T>(T component)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             Archetype archetype = AManager.GetOrCreateArchetype(ComponentType.Create<T>());
             var entity = CreateEntityPrivate(archetype);
@@ -114,7 +114,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity<T1, T2>(T1 component1, T2 component2)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             ComponentMask mask = new()
             {
                 ComponentType.Create<T1>(),
@@ -141,7 +141,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity<T1, T2, T3>(T1 component1, T2 component2, T3 component3)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             ComponentMask mask = new()
             {
                 ComponentType.Create<T1>(),
@@ -172,7 +172,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity<T1, T2, T3, T4>(T1 component1, T2 component2, T3 component3, T4 component4)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             ComponentMask mask = new()
             {
                 ComponentType.Create<T1>(),
@@ -207,7 +207,7 @@ namespace ExtenderApp.ECS
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntity<T1, T2, T3, T4, T5>(T1 component1, T2 component2, T3 component3, T4 component4, T5 component5)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             ComponentMask mask = new()
             {
                 ComponentType.Create<T1>(),
@@ -248,7 +248,7 @@ namespace ExtenderApp.ECS
         /// <param name="cascade">是否级联删除子实体，默认 false（子实体保持悬挂）。</param>
         public void DestroyEntity(Entity entity, bool cascade)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (cascade)
                 DestroyEntityCascade(entity);
             else
@@ -272,7 +272,7 @@ namespace ExtenderApp.ECS
         /// <param name="cascade">是否级联删除子实体，默认 false。</param>
         public void DestroyEntity(ReadOnlySpan<Entity> entities, bool cascade)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (!cascade)
             {
                 EManager.DestroyEntity(entities);

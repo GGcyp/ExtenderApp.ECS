@@ -59,10 +59,13 @@ namespace ExtenderApp.ECS.Systems.Parallels
         }
 
         /// <summary>
-        /// 将工作项返回到提供者池中以便复用。
+        /// 将工作项返回到提供者池中以便复用；清空对查询、上下文与系统的引用，避免静态池间接持有 World 引用导致其永不回收。
         /// </summary>
         public override void Return()
         {
+            query = default;
+            updateContext = default;
+            system = default;
             _provider.Return(this);
         }
     }

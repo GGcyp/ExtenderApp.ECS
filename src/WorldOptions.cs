@@ -25,6 +25,21 @@ namespace ExtenderApp.ECS
         /// 并行作业调度策略。默认在每次 AddParallelSystem 调用返回前完成本次作业；手动屏障模式保留异步提交行为。
         /// </summary>
         public WorldParallelSchedulingMode ParallelScheduling { get; init; } = WorldParallelSchedulingMode.SafeSynchronous;
+
+        /// <summary>
+        /// 系统异常处理策略：Continue 聚合异常后继续执行剩余系统（默认，兼容旧行为）；FaultWorld 停止剩余系统并使世界进入故障状态，直到调用 ResetAfterFault。
+        /// </summary>
+        public SystemExceptionPolicy OnSystemException { get; init; } = SystemExceptionPolicy.Continue;
+
+        /// <summary>
+        /// 并行作业等待超时（毫秒），0 表示不限制。默认 60000。
+        /// </summary>
+        public int JobTimeoutMs { get; init; } = 60_000;
+
+        /// <summary>
+        /// 固定步长（秒），供 World.Tick 的累加器按此拆分固定步长逻辑。默认 1/60。
+        /// </summary>
+        public float FixedDeltaTime { get; init; } = 1f / 60f;
     }
 
     /// <summary>
@@ -62,5 +77,26 @@ namespace ExtenderApp.ECS
         /// 异步提交作业，由调用方使用屏障安排依赖并保证并发访问安全。
         /// </summary>
         ManualBarriers,
+
+        /// <summary>
+        /// ManualBarriers 的别名：异步提交 + <see cref="Systems.BarrierHandle"/> 运行时同步（跨系统流水线并行）。
+        /// </summary>
+        Pipelined = ManualBarriers,
+    }
+
+    /// <summary>
+    /// 系统更新异常的处理策略。
+    /// </summary>
+    public enum SystemExceptionPolicy
+    {
+        /// <summary>
+        /// 记录异常并继续执行剩余系统，组尾以 AggregateException 聚合抛出。
+        /// </summary>
+        Continue,
+
+        /// <summary>
+        /// 记录异常后停止执行剩余系统，世界进入故障状态（后续更新抛异常），直到调用 World.ResetAfterFault。
+        /// </summary>
+        FaultWorld,
     }
 }

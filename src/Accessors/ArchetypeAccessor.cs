@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Queries;
+using ExtenderApp.ECS.Queries;
 
 namespace ExtenderApp.ECS.Accessors
 {
@@ -10,20 +10,18 @@ namespace ExtenderApp.ECS.Accessors
     internal readonly struct ArchetypeAccessor<T>
     {
         private readonly ArchetypeSegment? _nextSegment;
-        private readonly ulong _version;
 
         /// <summary>
         /// 使用指定的 Archetype 链表头和版本号初始化访问器。
         /// </summary>
-        internal ArchetypeAccessor(ArchetypeSegment? nextSegment, ulong version)
+        internal ArchetypeAccessor(ArchetypeSegment? nextSegment)
         {
             _nextSegment = nextSegment;
-            _version = version;
         }
 
         /// <summary>
         /// 获取按 Archetype 定位并逐块返回 ComponentAccessor&lt;T1&gt; 的枚举器。
         /// </summary>
-        public ArchetypeAccessorEnumerator<T> GetEnumerator() => new(_nextSegment, _version);
+        public ArchetypeAccessorEnumerator<T> GetEnumerator() => new(_nextSegment, 0);
     }
 }

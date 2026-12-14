@@ -156,6 +156,28 @@ namespace ExtenderApp.ECS
             return true;
         }
 
+        /// <summary>
+        /// 判断本原型所有非空组件列的块列表是否与实体段列表一一对齐（数量一致）。SkipUnchanged 的按段过滤仅在对齐原型上启用，否则列与实体行会错位。
+        /// </summary>
+        internal bool AreColumnsAlignedWithEntities()
+        {
+            var mask = ComponentMask;
+            var entities = Entities;
+            foreach (var componentType in mask)
+            {
+                if (componentType.IsEmptyComponent)
+                    continue;
+
+                if (!mask.TryGetEncodedPosition(componentType, out int column) ||
+                    !TryGetChunkList(column, out var chunkList) ||
+                    chunkList == null ||
+                    chunkList.Count != entities.Count)
+                    return false;
+            }
+
+            return true;
+        }
+
         #endregion Relation
 
         #region AddEntity

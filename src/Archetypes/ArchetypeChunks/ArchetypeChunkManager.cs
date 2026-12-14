@@ -601,13 +601,13 @@ namespace ExtenderApp.ECS.Archetypes
             ref var info = ref Entities.Span[chunkIndex];
             var entity = info.Entities[localIndex];
             var handle = info.ComponentHandles[localIndex];
-            //info.Remove(localIndex, out _, out entityRowSwapEntity, out _);
-            //应该先从 Entities 移除行，避免 TryCopyTo 中的 TryFindLocalIndexForGlobalIndex 找到已被移除但尚未 swap-remove 的行导致数据不一致；但 Remove 后 info 就不能访问了，所以直接在 RemoveAt 里输出 entityRowSwapEntity（即被 swap-remove 挪到 oldGlobalIndex 行的实体），并在这里把 info.Remove 的输出参数改为 out _。
+            // 版本在目标侧槽位分配（AddEntity）时已递增；这里仅把当前版本盖到源段与目标段，使 SkipUnchanged 可见（源侧不重复计数）。
             Entities.StampVersion = _svManager.StructureVersion;
             Entities.TryRemoveFromSegment(oldGlobalIndex, out _, out _, out _, out entityRowSwapEntity, out _);
 
             ref var newInfo = ref newManager.Entities.Span[newChunkIndex];
             newInfo.Entities[newLocalIndex] = entity;
+            newInfo.Version = _svManager.StructureVersion;
 
             // 覆盖目标槽位前归还残留的旧句柄，避免泄漏（该旧句柄可能由先前移除/搬移的实体遗留）
             var oldHandle = newInfo.ComponentHandles[newLocalIndex];

@@ -1,4 +1,4 @@
-﻿using ExtenderApp.ECS.Archetypes;
+using ExtenderApp.ECS.Archetypes;
 
 namespace ExtenderApp.ECS.Accessors
 {
@@ -9,17 +9,29 @@ namespace ExtenderApp.ECS.Accessors
     internal struct ChunkAccessor<T>
     {
         private readonly ArchetypeChunkList<T> _chunks;
-        private readonly ulong _version;
+        private readonly ArchetypeEntitySegmentInfoList? _segments;
+        private readonly ulong _skipVersion;
 
         /// <summary>
         /// 使用指定的块列表初始化访问器。 <paramref name="chunks" /> 表示某个 Archetype 在该列上的所有块（按链顺序或列表顺序）。
         /// </summary>
         /// <param name="chunks">表示目标原型所有块的列表，允许为 null（表示无块）。</param>
         /// <param name="version">版本号，用于检测访问器的有效性（可选）。</param>
-        internal ChunkAccessor(ArchetypeChunkList<T> chunks, ulong version = 0)
+        internal ChunkAccessor(ArchetypeChunkList<T> chunks)
         {
             _chunks = chunks;
-            _version = version;
+            _segments = null;
+            _skipVersion = 0;
+        }
+
+        /// <summary>
+        /// 带 SkipUnchanged 段级过滤的构造：块枚举器跳过对应实体段版本低于 <paramref name="skipVersion"/> 的块。
+        /// </summary>
+        internal ChunkAccessor(ArchetypeChunkList<T> chunks, ArchetypeEntitySegmentInfoList? segments, ulong skipVersion)
+        {
+            _chunks = chunks;
+            _segments = segments;
+            _skipVersion = skipVersion;
         }
 
         /// <summary>
@@ -48,6 +60,9 @@ namespace ExtenderApp.ECS.Accessors
         /// 获取块级枚举器，用于按块顺序遍历所有存在的块。
         /// </summary>
         /// <returns>返回一个 <see cref="Enumerator" /> 实例，用于块级遍历。</returns>
-        public ChunkAccessorEnumerator<T> GetEnumerator() => new(_chunks, _version);
+        public ChunkAccessorEnumerator<T> GetEnumerator()
+            => _skipVersion != 0 && _segments is not null
+                ? new(_chunks, _segments, _skipVersion, 0, 0)
+                : new(_chunks);
     }
 }

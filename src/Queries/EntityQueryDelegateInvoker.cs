@@ -250,6 +250,8 @@ namespace ExtenderApp.ECS.Queries
             var coreProp = typeof(EntityQuery).GetProperty("Core", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                 ?? throw new InvalidOperationException("未找到 EntityQuery.Core 属性。");
             var coreExpr = Expression.Property(qp, coreProp);
+            var skipVersionProp = typeof(EntityQuery).GetProperty(nameof(EntityQuery.SkipUnchangedVersion), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("未找到 EntityQuery.SkipUnchangedVersion 属性。");
 
             var getArchetypeEnumeratorMethod = typeof(EntityQueryCore)
                 .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
@@ -270,14 +272,14 @@ namespace ExtenderApp.ECS.Queries
                 gqeVars[j] = gqeVar;
                 setup.Add(Expression.Assign(
                     gqeVar,
-                    Expression.Call(coreExpr, getArchetypeEnumeratorMethod.MakeGenericMethod(types[j]), Expression.Constant(0UL))));
+                    Expression.Call(coreExpr, getArchetypeEnumeratorMethod.MakeGenericMethod(types[j]), Expression.Property(qp, skipVersionProp))));
             }
 
             var entityEnumVar = Expression.Variable(typeof(GlobalQueryEntityEnumerator), "entityEnum");
             variables.Add(entityEnumVar);
             setup.Add(Expression.Assign(
                 entityEnumVar,
-                Expression.Call(coreExpr, getArchetypeEntityEnumeratorMethod, Expression.Constant(0UL))));
+                Expression.Call(coreExpr, getArchetypeEntityEnumeratorMethod, Expression.Property(qp, skipVersionProp))));
 
             var rowEnumCtorParamTypes = new Type[n + 1];
             for (int j = 0; j < n; j++)

@@ -8,6 +8,11 @@ namespace ExtenderApp.ECS.Queries
     public readonly struct EntityQuery
     {
         /// <summary>
+        /// SkipUnchanged 捕获的结构版本快照（0 表示不跳过），供委托执行器按段过滤。
+        /// </summary>
+        private readonly ulong _skipUnchangedVersion;
+
+        /// <summary>
         /// 获取当前查询的核心数据结构，包含查询条件、匹配的 Archetype/chunk 信息等。该属性提供对查询核心的只读访问，供内部使用和调试参考。
         /// </summary>
         internal EntityQueryCore Core { get; }
@@ -22,21 +27,27 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => Core == null;
 
-        internal EntityQuery(EntityQueryCore core)
+        /// <summary>
+        /// SkipUnchanged 捕获的结构版本快照，供委托执行器构造枚举器。
+        /// </summary>
+        internal ulong SkipUnchangedVersion => _skipUnchangedVersion;
+
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             Core = core;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 获取按行输出的查询行枚举器（用于 foreach）。 返回的枚举器会按 Archetype/chunk 顺序遍历所有匹配实体，并在每行中只包含实体句柄（Entity）。
         /// </summary>
-        public GlobalRowEnumerator GetEnumerator() => new(Core.GetArchetypeEntityEnumerator());
+        public GlobalRowEnumerator GetEnumerator() => new(Core.GetArchetypeEntityEnumerator(_skipUnchangedVersion));
 
         /// <summary>
         /// 返回一个新的查询，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery Without<TWithout>()
-            => new(Core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(Core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 使用指定的委托对查询中的每一行执行操作。 委托签名应为 <c>void (Entity)</c>；调用时会通过 <see cref="EntityQueryDelegateInvoker" /> 生成并缓存的调用器执行，避免反射开销。
@@ -71,22 +82,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -108,7 +119,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -129,22 +140,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -166,7 +177,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -187,22 +198,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2, T3> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2, T3> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2, T3> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -224,7 +235,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -245,22 +256,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2, T3, T4> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2, T3, T4> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2, T3, T4> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -282,7 +293,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -303,22 +314,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2, T3, T4, T5> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2, T3, T4, T5> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2, T3, T4, T5> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -340,7 +351,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -361,22 +372,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2, T3, T4, T5, T6> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2, T3, T4, T5, T6> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2, T3, T4, T5, T6> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -398,7 +409,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5, T6> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5, T6> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -419,22 +430,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2, T3, T4, T5, T6, T7> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2, T3, T4, T5, T6, T7> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2, T3, T4, T5, T6, T7> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -456,7 +467,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5, T6, T7> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5, T6, T7> query) => new(query._core, query._skipUnchangedVersion);
     }
 
     /// <summary>
@@ -477,22 +488,22 @@ namespace ExtenderApp.ECS.Queries
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery<T1, T2, T3, T4, T5, T6, T7, T8> SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery<T1, T2, T3, T4, T5, T6, T7, T8> SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery<T1, T2, T3, T4, T5, T6, T7, T8> Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -514,7 +525,7 @@ namespace ExtenderApp.ECS.Queries
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5, T6, T7, T8> query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery<T1, T2, T3, T4, T5, T6, T7, T8> query) => new(query._core, query._skipUnchangedVersion);
     }
 // </auto-generated:ENTITY_QUERY_TYPED>
 }

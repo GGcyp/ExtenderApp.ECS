@@ -112,7 +112,7 @@ namespace ExtenderApp.ECS
         /// </remarks>
         public void SetWorldComponent<T>(in T value)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             WCManager.Set(value);
         }
 
@@ -151,7 +151,7 @@ namespace ExtenderApp.ECS
         /// <remarks>移除操作会回收底层存储，应在主线程的同步点执行。</remarks>
         public bool RemoveWorldComponent<T>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             return WCManager.Remove<T>();
         }
 
@@ -161,7 +161,7 @@ namespace ExtenderApp.ECS
         /// <param name="value">要添加的世界组件值（按 in 传递以避免不必要拷贝）。</param>
         public bool TryAddWorldComponent<T>(in T value)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             return WCManager.TryAddComponent(value);
         }
 
@@ -171,7 +171,7 @@ namespace ExtenderApp.ECS
         /// <param name="value">要添加的世界组件值（按 in 传递以避免不必要拷贝）。</param>
         public void AddWorldComponent<T>(in T value)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (!WCManager.TryAddComponent(value))
                 throw new InvalidOperationException($"World component of type {typeof(T)} already exists.");
         }
@@ -182,7 +182,7 @@ namespace ExtenderApp.ECS
         /// <param name="value">要更新的世界组件值（按 in 传递以避免不必要拷贝）。</param>
         public bool TryUpdateWorldComponent<T>(in T value)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             return WCManager.TrySetComponent(value);
         }
 
@@ -192,7 +192,7 @@ namespace ExtenderApp.ECS
         /// <param name="value">要更新的世界组件值（按 in 传递以避免不必要拷贝）。</param>
         public void UpdateWorldComponent<T>(in T value)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (!WCManager.TrySetComponent(value))
                 throw new KeyNotFoundException($"World component of type {typeof(T)} does not exist.");
         }

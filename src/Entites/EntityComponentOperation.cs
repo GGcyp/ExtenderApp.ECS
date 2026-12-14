@@ -59,7 +59,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation SetComponent<T>(T component)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
             if (!TryGetArchetype(out var archetype, out var archetypeIndex) ||
                 archetype == null)
                 throw new InvalidOperationException("实体无效或已被销毁。");
@@ -110,7 +110,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddComponent<T>(T component)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var compType = ComponentType.Create<T>();
             if (!TryGetArchetype(out var archetype, out var archetypeIndex) ||
@@ -145,7 +145,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddComponent<T1>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var compType = ComponentType.Create<T1>();
             if (!TryGetArchetype(out var archetype, out var archetypeIndex) ||
@@ -174,7 +174,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddComponent<T1, T2>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var compType1 = ComponentType.Create<T1>();
             var compType2 = ComponentType.Create<T2>();
@@ -210,7 +210,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddComponent<T1, T2, T3>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var compType1 = ComponentType.Create<T1>();
             var compType2 = ComponentType.Create<T2>();
@@ -250,7 +250,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddComponent<T1, T2, T3, T4>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var compType1 = ComponentType.Create<T1>();
             var compType2 = ComponentType.Create<T2>();
@@ -294,7 +294,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddComponent<T1, T2, T3, T4, T5>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             var compType1 = ComponentType.Create<T1>();
             var compType2 = ComponentType.Create<T2>();
@@ -337,7 +337,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation ChangedMask(in ComponentMask newMask)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             Archetype? newArchetype = default;
             int newIndex = 0;
@@ -367,7 +367,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation RemoveComponent<T>()
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             if (!TryGetArchetype(out var archetype, out var archetypeIndex) ||
                 archetype == null)
@@ -416,7 +416,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation AddRelation(RelationType relationType, Entity target)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             if (!TryGetArchetype(out var archetype, out var archetypeIndex) || archetype == null)
             {
@@ -459,7 +459,7 @@ namespace ExtenderApp.ECS.Entities
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityComponentOperation RemoveRelation(RelationType relationType)
         {
-            ThrowIfNotMainThread();
+            ThrowIfStructuralChangeForbidden();
 
             if (!TryGetArchetype(out var archetype, out var archetypeIndex) || archetype == null)
                 return this;
@@ -571,5 +571,11 @@ namespace ExtenderApp.ECS.Entities
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void ThrowIfNotMainThread() => _world.ThrowIfNotMainThread();
+
+        /// <summary>
+        /// 校验当前线程为主线程且允许直接结构修改，否则抛出异常。
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void ThrowIfStructuralChangeForbidden() => _world.ThrowIfStructuralChangeForbidden();
     }
 }

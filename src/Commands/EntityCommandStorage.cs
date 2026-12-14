@@ -56,6 +56,11 @@ namespace ExtenderApp.ECS.Commands
         /// </summary>
         public int VirtualNumber => virtualNumber;
 
+        /// <summary>
+        /// 回放冻结的目标段：回放开始时记录的 currentChunk（主线程写/读）。冻结期写入不得复用该段的剩余空间，必须换新段；换入的新段可正常写入。
+        /// </summary>
+        private CommandBufferChunk? _frozenChunk;
+
         // 当前段（供写入线程使用），通过原子方式替换以切换到新段。
         private CommandBufferChunk currentChunk;
         internal CommandBufferChunk CurrentChunk => Volatile.Read(ref currentChunk);
@@ -90,13 +95,15 @@ namespace ExtenderApp.ECS.Commands
             while (true)
             {
                 var seg = Volatile.Read(ref currentChunk);
-                if (TryReserve(seg, size, out offset))
+                if (!ReferenceEquals(seg, _frozenChunk) && TryReserve(seg, size, out offset))
                     return seg;
 
                 var newSeg = CreateSegment(Math.Max(DefaultSegmentSize, size));
                 if (Interlocked.CompareExchange(ref currentChunk, newSeg, seg) == seg)
                 {
                     PushSealedChunk(seg);
+                    if (ReferenceEquals(seg, _frozenChunk))
+                        Volatile.Write(ref _currentPopped, 0); // 冻结期换段：新段尚未被 pop
                     continue;
                 }
 
@@ -164,15 +171,26 @@ namespace ExtenderApp.ECS.Commands
         }
 
         /// <summary>
-        /// 回放器在完成对 currentChunk 的回放后应调用此方法以重置当前段的写入游标，
-        /// 并将 popped 标记清零以允许下一轮弹出。该方法应仅由主线程调用。
+        /// 回放器在完成对指定段的回放后应调用此方法以重置该段的写入游标；
+        /// 若该段仍为 currentChunk，同时将 popped 标记清零以允许下一轮弹出。该方法应仅由主线程调用。
         /// </summary>
-        public void ResetCurrentChunkAfterRead()
+        public void ResetCurrentChunkAfterRead(CommandBufferChunk chunk)
         {
             var current = Volatile.Read(ref currentChunk);
-            current?.ResetCursor();
-            Volatile.Write(ref _currentPopped, 0);
+            chunk?.ResetCursor();
+            if (ReferenceEquals(chunk, current))
+                Volatile.Write(ref _currentPopped, 0);
         }
+
+        /// <summary>
+        /// 开始回放冻结：记录当前段，回放期间的写入必须换新段（主线程调用）。
+        /// </summary>
+        public void FreezeForPlayback() => _frozenChunk = Volatile.Read(ref currentChunk);
+
+        /// <summary>
+        /// 结束回放冻结（主线程调用）。
+        /// </summary>
+        public void UnfreezeAfterPlayback() => _frozenChunk = null;
 
         /// <summary>
         /// 在回放周期结束时重置虚拟实体计数（可用于测试/诊断）。

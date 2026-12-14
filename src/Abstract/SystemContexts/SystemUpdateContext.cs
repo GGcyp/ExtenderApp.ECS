@@ -39,6 +39,11 @@ namespace ExtenderApp.ECS.Abstract
         public readonly ulong FixedTick;
 
         /// <summary>
+        /// 呈现插值因子（累加器余量 / 固定步长），供渲染侧插值；模拟与固定步长阶段恒为 1。
+        /// </summary>
+        public readonly float Alpha;
+
+        /// <summary>
         /// 世界组件的注册与查找。
         /// </summary>
         private readonly WorldComponentManager _worldComponentManager;
@@ -59,6 +64,11 @@ namespace ExtenderApp.ECS.Abstract
         private readonly EntityManager _entityManager;
 
         /// <summary>
+        /// 当前 World（框架内部使用）：系统应通过本上下文暴露的结构修改函数操作 World。
+        /// </summary>
+        internal readonly World CurrentWorld;
+
+        /// <summary>
         /// 本帧延迟执行的实体创建、销毁与组件变更命令。
         /// </summary>
         public EntityCommandBuffer CommandBuffer;
@@ -66,20 +76,21 @@ namespace ExtenderApp.ECS.Abstract
         /// <summary>
         /// 由框架在更新阶段构造，注入共享组件、查询、命令缓冲、并行调度以及时间与帧信息。
         /// </summary>
-        internal SystemUpdateContext(WorldComponentManager worldComponentManager, EntityQueryManager entityQueryManager, EntityCommandBuffer commandBuffer, ParallelJobManager parallelJobManager, EntityManager entityManager, float deltaTime, double time, ulong frameIndex)
-            : this(worldComponentManager, entityQueryManager, commandBuffer, parallelJobManager, entityManager, deltaTime, time, frameIndex, 0d, 0UL)
+        internal SystemUpdateContext(WorldComponentManager worldComponentManager, EntityQueryManager entityQueryManager, EntityCommandBuffer commandBuffer, ParallelJobManager parallelJobManager, EntityManager entityManager, World currentWorld, float deltaTime, double time, ulong frameIndex)
+            : this(worldComponentManager, entityQueryManager, commandBuffer, parallelJobManager, entityManager, currentWorld, deltaTime, time, frameIndex, 0d, 0UL, 1f)
         {
         }
 
         /// <summary>
         /// 构造包含仿真时钟与固定步长时钟的更新上下文。
         /// </summary>
-        internal SystemUpdateContext(WorldComponentManager worldComponentManager, EntityQueryManager entityQueryManager, EntityCommandBuffer commandBuffer, ParallelJobManager parallelJobManager, EntityManager entityManager, float deltaTime, double time, ulong frameIndex, double fixedTime, ulong fixedTick)
+        internal SystemUpdateContext(WorldComponentManager worldComponentManager, EntityQueryManager entityQueryManager, EntityCommandBuffer commandBuffer, ParallelJobManager parallelJobManager, EntityManager entityManager, World currentWorld, float deltaTime, double time, ulong frameIndex, double fixedTime, ulong fixedTick, float alpha)
         {
             _worldComponentManager = worldComponentManager;
             _entityQueryManager = entityQueryManager;
             _parallelJobManager = parallelJobManager;
             _entityManager = entityManager;
+            CurrentWorld = currentWorld;
 
             CommandBuffer = commandBuffer;
             DeltaTime = deltaTime;
@@ -87,6 +98,7 @@ namespace ExtenderApp.ECS.Abstract
             FrameIndex = frameIndex;
             FixedTime = fixedTime;
             FixedTick = fixedTick;
+            Alpha = alpha;
         }
 
         #region WorldComponent
@@ -287,9 +299,193 @@ namespace ExtenderApp.ECS.Abstract
             where TBarrier : struct
             => AddParallelSystem<TSystem>(system, typeof(TBarrier));
 
+        /// <summary>
+        /// 提交并行作业到屏障 <typeparamref name="TBarrier"/> 并返回句柄；
+        /// 主线程可调用 <see cref="Complete(in BarrierHandle)"/> 等待该屏障作业完成（Pipelined/ManualBarriers 模式下提交后立即可用）。
+        /// </summary>
+        public BarrierHandle AddParallelSystemHandle<TSystem, TBarrier>(in TSystem system = default)
+            where TSystem : struct, IParallelSystem
+            where TBarrier : struct
+        {
+            AddParallelSystem<TSystem>(system, typeof(TBarrier));
+            return new BarrierHandle(_parallelJobManager, typeof(TBarrier));
+        }
+
+        /// <summary>
+        /// 等待句柄对应屏障上的并行作业全部完成（仅主线程调用；并行作业内禁止，否则死锁）。
+        /// </summary>
+        public void Complete(in BarrierHandle handle)
+            => handle.Manager.WaitUntilBarrierCompleted(handle.BarrierType);
+
         #endregion ParallelBarrier
 
         #endregion ParallelJob
+
+        #region DirectStructuralChanges
+
+        /// <summary>
+        /// 创建一个不带组件的空实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity()
+            => CurrentWorld.CreateEntity();
+
+        /// <summary>
+        /// 使用指定组件掩码创建实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity(ComponentMask mask)
+            => CurrentWorld.CreateEntity(mask);
+
+        /// <summary>
+        /// 创建包含单个组件并写入初始值的实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity<T>(T component)
+            => CurrentWorld.CreateEntity(component);
+
+        /// <summary>
+        /// 创建包含两个组件并写入初始值的实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity<T1, T2>(T1 component1, T2 component2)
+            => CurrentWorld.CreateEntity(component1, component2);
+
+        /// <summary>
+        /// 创建包含三个组件并写入初始值的实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity<T1, T2, T3>(T1 component1, T2 component2, T3 component3)
+            => CurrentWorld.CreateEntity(component1, component2, component3);
+
+        /// <summary>
+        /// 创建包含四个组件并写入初始值的实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity<T1, T2, T3, T4>(T1 component1, T2 component2, T3 component3, T4 component4)
+            => CurrentWorld.CreateEntity(component1, component2, component3, component4);
+
+        /// <summary>
+        /// 创建包含五个组件并写入初始值的实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntity<T1, T2, T3, T4, T5>(T1 component1, T2 component2, T3 component3, T4 component4, T5 component5)
+            => CurrentWorld.CreateEntity(component1, component2, component3, component4, component5);
+
+        /// <summary>
+        /// 批量创建空实体并写入指定跨度。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void CreateEntity(Span<Entity> entities)
+            => CurrentWorld.CreateEntity(entities);
+
+        /// <summary>
+        /// 批量创建空实体并写入指定数组。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void CreateEntity(Entity[] entities)
+            => CurrentWorld.CreateEntity(entities);
+
+        /// <summary>
+        /// 创建实体并同时设置关系目标。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public Entity CreateEntityWithRelation<T>(Entity target) where T : struct
+            => CurrentWorld.CreateEntityWithRelation<T>(target);
+
+        /// <summary>
+        /// 销毁指定实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void DestroyEntity(Entity entity)
+            => CurrentWorld.DestroyEntity(entity);
+
+        /// <summary>
+        /// 销毁指定实体，cascade 为 true 时级联删除其子实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void DestroyEntity(Entity entity, bool cascade)
+            => CurrentWorld.DestroyEntity(entity, cascade);
+
+        /// <summary>
+        /// 批量销毁实体（不级联）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void DestroyEntity(ReadOnlySpan<Entity> entities)
+            => CurrentWorld.DestroyEntity(entities);
+
+        /// <summary>
+        /// 批量销毁实体，cascade 为 true 时对每个实体级联删除子实体。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void DestroyEntity(ReadOnlySpan<Entity> entities, bool cascade)
+            => CurrentWorld.DestroyEntity(entities, cascade);
+
+        /// <summary>
+        /// 覆盖指定实体的组件值（原地写入，不触发结构变化）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void SetComponent<T>(Entity entity, T component)
+            => CurrentWorld.SetComponent(entity, component);
+
+        /// <summary>
+        /// 向实体添加组件，已存在时覆盖其值。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddComponent<T>(Entity entity, T component)
+            => CurrentWorld.AddComponent(entity, component);
+
+        /// <summary>
+        /// 向实体添加组件。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddComponent<T>(Entity entity)
+            => CurrentWorld.AddComponent<T>(entity);
+
+        /// <summary>
+        /// 一次性添加两个组件（单次 Archetype 迁移扩容）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddComponent<T1, T2>(Entity entity)
+            => CurrentWorld.GetEntityComponentOperation(entity).AddComponent<T1, T2>();
+
+        /// <summary>
+        /// 一次性添加三个组件（单次 Archetype 迁移扩容）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddComponent<T1, T2, T3>(Entity entity)
+            => CurrentWorld.GetEntityComponentOperation(entity).AddComponent<T1, T2, T3>();
+
+        /// <summary>
+        /// 一次性添加四个组件（单次 Archetype 迁移扩容）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddComponent<T1, T2, T3, T4>(Entity entity)
+            => CurrentWorld.GetEntityComponentOperation(entity).AddComponent<T1, T2, T3, T4>();
+
+        /// <summary>
+        /// 一次性添加五个组件（单次 Archetype 迁移扩容）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddComponent<T1, T2, T3, T4, T5>(Entity entity)
+            => CurrentWorld.GetEntityComponentOperation(entity).AddComponent<T1, T2, T3, T4, T5>();
+
+        /// <summary>
+        /// 从实体移除组件。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void RemoveComponent<T>(Entity entity)
+            => CurrentWorld.RemoveComponent<T>(entity);
+
+        /// <summary>
+        /// 向实体添加或覆盖关系目标。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddRelation(Entity entity, RelationType relationType, Entity target)
+            => CurrentWorld.AddRelation(entity, relationType, target);
+
+        /// <summary>
+        /// 向实体添加或覆盖泛型关系目标。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void AddRelation<T>(Entity entity, Entity target) where T : struct
+            => CurrentWorld.AddRelation<T>(entity, target);
+
+        /// <summary>
+        /// 从实体移除关系类型。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void RemoveRelation(Entity entity, RelationType relationType)
+            => CurrentWorld.RemoveRelation(entity, relationType);
+
+        /// <summary>
+        /// 从实体移除泛型关系类型。仅声明 DirectStructuralChanges 的系统可调用。
+        /// </summary>
+        public void RemoveRelation<T>(Entity entity) where T : struct
+            => CurrentWorld.RemoveRelation<T>(entity);
+
+        /// <summary>
+        /// 获取当前存活实体总数。所有系统可调用。
+        /// </summary>
+        public int GetEntityCount()
+            => CurrentWorld.GetEntityCount();
+
+        #endregion DirectStructuralChanges
 
         #region EntityComponentLookup
 

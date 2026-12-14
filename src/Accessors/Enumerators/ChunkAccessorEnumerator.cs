@@ -11,8 +11,9 @@ namespace ExtenderApp.ECS.Accessors
 
         private readonly ArchetypeChunkList<T> _list;
         private ArchetypeChunk<T> _current;
-        private ulong version;
         private readonly int _count;
+        private readonly ArchetypeEntitySegmentInfoList? _segments;
+        private readonly ulong _skipVersion;
 
         private int index;
 
@@ -26,27 +27,43 @@ namespace ExtenderApp.ECS.Accessors
         /// </summary>
         /// <param name="archetype">要枚举的 Archetype。</param>
         /// <param name="version">用于跳过旧版本块的版本号（0 表示不跳过）。</param>
-        internal ChunkAccessorEnumerator(Archetype archetype, ulong version)
+        internal ChunkAccessorEnumerator(Archetype archetype)
         {
             archetype.ComponentMask.TryGetEncodedPosition<T>(out var typeIndex);
             archetype.TryGetChunkList(typeIndex, out _list);
-            this.version = version;
             index = 0;
             _current = default!;
             _count = _list.Count;
+            _segments = null;
+            _skipVersion = 0;
         }
 
         /// <summary>
         /// 在指定列块列表上从 <paramref name="startChunkListIndex" /> 起至多遍历 <paramref name="chunkListSpan" /> 个列表项（与实体段批对齐时使用）。
         /// </summary>
-        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, ulong version, int startChunkListIndex, int chunkListSpan)
+        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, int startChunkListIndex, int chunkListSpan)
         {
             _list = list;
-            this.version = version;
             index = startChunkListIndex;
             _current = default!;
             int end = chunkListSpan <= 0 ? list.Count : startChunkListIndex + chunkListSpan;
             _count = end < list.Count ? end : list.Count;
+            _segments = null;
+            _skipVersion = 0;
+        }
+
+        /// <summary>
+        /// 带 SkipUnchanged 段级过滤的切片构造：跳过对应实体段版本低于 <paramref name="skipVersion"/> 的块，保证与实体枚举器的行对齐。
+        /// </summary>
+        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, ArchetypeEntitySegmentInfoList? segments, ulong skipVersion, int startChunkListIndex, int chunkListSpan)
+        {
+            _list = list;
+            index = startChunkListIndex;
+            _current = default!;
+            int end = chunkListSpan <= 0 ? list.Count : startChunkListIndex + chunkListSpan;
+            _count = end < list.Count ? end : list.Count;
+            _segments = segments;
+            _skipVersion = skipVersion;
         }
 
         /// <summary>
@@ -54,7 +71,7 @@ namespace ExtenderApp.ECS.Accessors
         /// </summary>
         /// <param name="list">要枚举的块列表。</param>
         /// <param name="version">用于跳过旧版本块的版本号（0 表示不跳过）。</param>
-        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, ulong version) : this(list, version, DefaultSkipCount)
+        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list) : this(list, DefaultSkipCount)
         {
         }
 
@@ -64,13 +81,14 @@ namespace ExtenderApp.ECS.Accessors
         /// <param name="list">要枚举的块列表。</param>
         /// <param name="version">用于跳过旧版本块的版本号（0 表示不跳过）。</param>
         /// <param name="count">要枚举的块数量（默认为 0，表示枚举整个列表）。</param>
-        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, ulong version, int count)
+        internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, int count)
         {
             _list = list;
-            this.version = version;
             index = 0;
             _current = default!;
             _count = count <= DefaultSkipCount ? _list.Count : count;
+            _segments = null;
+            _skipVersion = 0;
         }
 
         /// <summary>
@@ -87,11 +105,17 @@ namespace ExtenderApp.ECS.Accessors
 
             while (true)
             {
-                if (!_list.TryGetChunk(index++, out _current))
+                if (index >= _count)
                     return false;
 
-                if (version != 0 && version > _current.Version)
+                if (_skipVersion != 0 && _segments is not null && _segments[index].Version < _skipVersion)
+                {
+                    index++;
                     continue;
+                }
+
+                if (!_list.TryGetChunk(index++, out _current))
+                    return false;
 
                 break;
             }
