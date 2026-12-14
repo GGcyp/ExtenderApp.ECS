@@ -100,9 +100,11 @@ namespace ExtenderApp.ECS.Commands
                     var c = _tempList[i];
                     if (!resetCurrent && ReferenceEquals(c, current))
                     {
-                        // 冻结期写入可能把 current 换下（已入封存链表）：仍为 current 才重置游标，否则交下一轮回放处理。
+                        // 冻结期写入可能把 current 换下：仍为 current 才重置游标；已被换下（不入封存队列）则回放已完成，直接释放。
                         if (ReferenceEquals(current, _storage.CurrentChunk))
                             _storage.ResetCurrentChunkAfterRead(current);
+                        else
+                            current.Dispose();
                         resetCurrent = true;
                     }
                     else

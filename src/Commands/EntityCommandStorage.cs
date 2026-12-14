@@ -101,7 +101,9 @@ namespace ExtenderApp.ECS.Commands
                 var newSeg = CreateSegment(Math.Max(DefaultSegmentSize, size));
                 if (Interlocked.CompareExchange(ref currentChunk, newSeg, seg) == seg)
                 {
-                    PushSealedChunk(seg);
+                    // 冻结期换下的是已被 pop 且已回放的 current：不入封存队列（否则下一轮会重复回放），由回放器清理循环释放。
+                    if (!(ReferenceEquals(seg, _frozenChunk) && Volatile.Read(ref _currentPopped) == 1))
+                        PushSealedChunk(seg);
                     if (ReferenceEquals(seg, _frozenChunk))
                         Volatile.Write(ref _currentPopped, 0); // 冻结期换段：新段尚未被 pop
                     continue;

@@ -58,6 +58,9 @@ namespace ExtenderApp.ECS
         public World(string name, WorldOptions? options)
         {
             options ??= WorldOptions.Default;
+            if (options.FixedDeltaTime <= 0)
+                throw new ArgumentOutOfRangeException(nameof(options), $"FixedDeltaTime 必须为正数，当前值 {options.FixedDeltaTime}。");
+
             Options = options;
             Name = name;
             OwnerThreadId = Environment.CurrentManagedThreadId;
@@ -139,6 +142,22 @@ namespace ExtenderApp.ECS
 
         protected override void DisposeManagedResources()
         {
+            bool drained = false;
+            try
+            {
+                // 先排空在途并行作业，再停止/销毁系统：OnStop/OnDestroy 释放的资源可能仍被作业使用。
+                PJManager.WaitUntilJobsCompleted();
+                drained = true;
+            }
+            catch (Exception ex)
+            {
+                // 排空失败（超时或作业异常）：跳过系统回调与资源释放，避免作业对已释放数据的访问。
+                System.Diagnostics.Debug.WriteLine($"World“{Name}”销毁时排空并行作业失败，跳过资源释放：{ex}");
+            }
+
+            if (!drained)
+                return;
+
             if (_systemsStarted)
             {
                 SGManager.OnStop();
@@ -149,17 +168,6 @@ namespace ExtenderApp.ECS
             {
                 SGManager.OnDestroy();
                 _systemsCreated = false;
-            }
-
-            try
-            {
-                // 先排空在途并行作业再释放调度器，避免遗留作业完成后触碰已释放的完成事件。
-                PJManager.WaitUntilJobsCompleted();
-            }
-            catch (Exception ex)
-            {
-                // 销毁路径不因排空失败（超时或作业异常）阻断释放流程；剩余作业的完成回调对已释放事件容错。
-                System.Diagnostics.Debug.WriteLine($"World“{Name}”销毁时排空并行作业失败：{ex}");
             }
 
             PJManager.Dispose();

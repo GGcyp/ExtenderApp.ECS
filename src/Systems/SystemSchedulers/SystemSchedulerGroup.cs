@@ -163,19 +163,31 @@ namespace ExtenderApp.ECS.Systems
                 updateContext.Alpha);
 
             List<Exception>? exceptions = null;
+            bool waitFailed = false;
             foreach (var group in _orderedGroups)
             {
                 if (!group.Enabled)
                     continue;
 
-                if (group.DirectStructuralChanges)
+                try
                 {
-                    parallelScheduler.WaitUntilJobsCompleted();
+                    if (group.DirectStructuralChanges)
+                    {
+                        parallelScheduler.WaitUntilJobsCompleted();
+                    }
+                    else if (group.AfterBarriers.Length > 0)
+                    {
+                        foreach (var barrier in group.AfterBarriers)
+                            parallelScheduler.WaitUntilBarrierCompleted(barrier);
+                    }
                 }
-                else if (group.AfterBarriers.Length > 0)
+                catch (Exception ex)
                 {
-                    foreach (var barrier in group.AfterBarriers)
-                        parallelScheduler.WaitUntilBarrierCompleted(barrier);
+                    (exceptions ??= new()).Add(ex);
+                    waitFailed = true;
+                    if (world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
+                        world.SetFaulted();
+                    break;
                 }
 
                 if (group.DirectStructuralChanges)
@@ -201,13 +213,16 @@ namespace ExtenderApp.ECS.Systems
             }
 
             Exception? jobException = null;
-            try
+            if (!waitFailed)
             {
-                parallelScheduler.WaitUntilJobsCompleted();
-            }
-            catch (Exception ex)
-            {
-                jobException = ex;
+                try
+                {
+                    parallelScheduler.WaitUntilJobsCompleted();
+                }
+                catch (Exception ex)
+                {
+                    jobException = ex;
+                }
             }
 
             if (jobException is not null)

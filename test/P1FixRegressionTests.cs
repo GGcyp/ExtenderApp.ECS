@@ -219,6 +219,10 @@ public sealed class P1FixRegressionTests
         // 下一轮回放：监听器写入的命令执行
         world.PlaybackRecordedCommands();
         Assert.Equal(1, world.GetEntityCount());
+
+        // 再一轮：已回放的旧段不得重复执行（否则会再次创建实体）
+        world.PlaybackRecordedCommands();
+        Assert.Equal(1, world.GetEntityCount());
     }
 
     // A6：更新期间禁止注册系统与 Stop/DestroySystems。
