@@ -87,6 +87,9 @@ namespace ExtenderApp.ECS
             _relationColumnStart = componentTypes.ComponentCount;
         }
 
+        /// <summary>判断原型是否属于指定世界。</summary>
+        internal bool BelongsTo(World world) => ReferenceEquals(_svManager, world.SVManager);
+
         #region Relation
 
         /// <summary>
@@ -521,8 +524,7 @@ namespace ExtenderApp.ECS
             if (sameTypeCount == 0)
             {
                 // 没有共同列也需要从旧 Archetype 移除，否则会残留
-                TryRemoveEntity(globalIndex, out changedEntity);
-                return true;
+                return TryRemoveEntity(globalIndex, out changedEntity);
             }
 
             if (sameTypeCount <= CopyThreshold)
@@ -641,7 +643,7 @@ namespace ExtenderApp.ECS
         #region Object Overrides & Equality
 
         /// <summary>
-        /// 判断当前 Archetype 与另一个 Archetype 是否等价（按组件掩码比较）。
+        /// 判断两个原型是否包含相同的组件类型和关系类型。
         /// </summary>
         /// <param name="other"> 要比较的 Archetype。 </param>
         /// <returns> 等价返回 true；否则返回 false。 </returns>
@@ -649,7 +651,7 @@ namespace ExtenderApp.ECS
         {
             if (ReferenceEquals(this, other)) return true;
             if (other is null) return false;
-            return componentMask.Equals(other.componentMask);
+            return componentMask.Equals(other.componentMask) && relationMask.Equals(other.relationMask);
         }
 
         /// <summary>
@@ -663,7 +665,7 @@ namespace ExtenderApp.ECS
         /// 获取当前 Archetype 的哈希码。
         /// </summary>
         /// <returns> 哈希码值。 </returns>
-        public override int GetHashCode() => componentMask.GetHashCode();
+        public override int GetHashCode() => HashCode.Combine(componentMask, relationMask);
 
         /// <summary>
         /// 返回当前 Archetype 的可读字符串。

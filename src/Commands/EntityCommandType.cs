@@ -5,10 +5,8 @@ namespace ExtenderApp.ECS.Commands
     /// </summary>
     internal enum EntityCommandType : byte
     {
-        ///// <summary>
-        ///// 创建实体命令：TargetId 字段为实体占位符 ID（由上层定义编码策略），ComponentTypeIndex 和数据字段未使用。
-        ///// </summary>
-        //CreateEntity,
+        /// <summary>为新的虚拟实体分配真实句柄。</summary>
+        CreateEntity,
 
         /// <summary>
         /// 销毁实体命令：TargetId 字段为实体占位符或真实实体 ID（由上层定义编码策略），ComponentTypeIndex 和数据字段未使用。
@@ -37,7 +35,7 @@ namespace ExtenderApp.ECS.Commands
         SetComponent,
 
         /// <summary>
-        /// 切换组件命令：TargetId 字段为实体占位符或真实实体 ID（由上层定义编码策略），ComponentTypeIndex 字段为组件类型的内部索引，数据字段指向组件数据。回放时会根据实体当前是否具有该组件来决定是添加还是设置。
+        /// 替换实体的组件集合，保留关系和共有组件值。
         /// </summary>
         ModifyComponent,
 

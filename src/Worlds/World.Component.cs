@@ -54,6 +54,10 @@ namespace ExtenderApp.ECS
         public EntityComponentOperation AddComponent<T>(Entity entity, T component)
             => GetEntityComponentOperation(entity).AddComponent(component);
 
+        /// <summary>添加缺失组件或更新已有组件的值。</summary>
+        public EntityComponentOperation AddOrSetComponent<T>(Entity entity, T component)
+            => GetEntityComponentOperation(entity).AddOrSetComponent(component);
+
         /// <summary>
         /// 向指定实体添加一个组件。 可能会触发实体从一个 Archetype 迁移到另一个 Archetype。
         /// </summary>

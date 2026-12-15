@@ -16,13 +16,6 @@ namespace ExtenderApp.ECS
         public static readonly Entity Empty = new(0, 0);
 
         /// <summary>
-        /// 获取一个虚拟实体实例，供系统内部使用。虚拟实体的标识符为负数，版本号为零。
-        /// </summary>
-        /// <param name="virtualId">虚拟实体的标识符，通常为负数。</param>
-        /// <returns>返回一个虚拟实体实例。</returns>
-        internal static Entity GetVirtualEntity(int virtualId) => new(virtualId, 0);
-
-        /// <summary>
         /// 实体的版本号，用于区分不同生命周期的实体实例。
         /// </summary>
         [FieldOffset(0)]
@@ -40,14 +33,13 @@ namespace ExtenderApp.ECS
         public bool IsEmpty => Id == 0 && Version == 0;
 
         /// <summary>
-        /// 获取当前实体是否为虚拟实体。虚拟实体的标识符为负数，版本号为零，供系统内部使用。
+        /// 判断是否为命令缓冲的虚拟句柄。虚拟句柄的编号为负数，仅在创建它的回放批次中有效。
         /// </summary>
         public bool IsVirtual => Id < 0;
 
         /// <summary>
         /// 使用指定标识初始化 <see cref="Entity" /> 的新实例。
         /// </summary>
-        /// <param name="worldId">实体所属世界的唯一标识符。</param>
         /// <param name="id">实体标识。</param>
         /// <param name="version">实体版本号。</param>
         internal Entity(int id, uint version)

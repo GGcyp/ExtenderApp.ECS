@@ -38,7 +38,7 @@
 
 ```xml
 <ItemGroup>
-  <ProjectReference Include="src/ExtenderApp.ECS/ExtenderApp.ECS.csproj" />
+  <ProjectReference Include="src/ExtenderApp.ECS.csproj" />
 </ItemGroup>
 ```
 
@@ -183,8 +183,8 @@ world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); //
   - 同一实体的多个监听器会先在回调前统一捕获各自组件值，再依次回调（嵌套销毁时按 LIFO 取值，保证每个监听器都拿到本实体的销毁前值）。
   - 重复销毁、版本不匹配的失效句柄不触发。
   - 组件读取失败（理论不应发生）静默跳过，不抛异常。
-  - 回调内允许销毁其它实体（嵌套派发各读各的行）；回调内销毁同一实体会导致递归回调，属未定义行为，禁止。
-  - 回调抛异常直接上抛，本次事件剩余监听器不再调用。
+  - 回调内可以销毁其他实体。再次销毁正在处理的实体会被忽略。
+  - 监听器抛出异常时，其他监听器仍会执行。实体和关系清理完成后，框架用 `AggregateException` 汇总报告。
 
 ---
 
@@ -221,44 +221,65 @@ dotnet run --project bench/Bench.csproj -c Release -- --bdn --once --filter "*Fi
 ```csharp
 public struct PhysicsBarrier { }   // 屏障标记（空结构体，仅作编译期标识）
 
-// 提交侧：在主线程系统内把并行作业挂到 PhysicsBarrier（T1～T8 均有泛型屏障重载）
-updateContext.AddParallelSystem<MoveJob, Position, PhysicsBarrier>();
+// 在生产系统中提交作业
+updateContext.AddParallelSystem<MoveJob, PhysicsBarrier>();
 
 // 等待侧：注册系统时声明依赖；运行前框架等待该屏障上的作业完成
 world.AddDefaultFrameSystem<ReadPhysicsSystem, PhysicsBarrier>();
 ```
 
-- **提交 API**：`AddParallelSystem<TSystem, T1, TBarrier>()`（含带系统状态重载）；任意屏障也可用 `Type` 参数形式，如 `AddParallelSystem<TSystem, T1>(typeof(PhysicsBarrier))`。
+- 系统可使用 `AddParallelSystem<TSystem, TBarrier>()` 或 `AddParallelSystem<TSystem>(typeof(TBarrier))` 提交。生产系统注册时通过 `SystemConfig.ProducesBarriers` 声明屏障，调度器会将它排在等待该屏障的系统之前。
 - **等待 API**：`AddDefaultFrameSystem` / `AddRenderingFrameSystem` / `AddFixedUpdateSystem` 的 `<TSystem, TBarrier>`、`<TSystem, TBarrier1, TBarrier2>`、`<TSystem, TBarrier1, TBarrier2, TBarrier3>` 泛型重载，以及 `params Type[]` 重载（任意数量屏障）。
-- **语义**：声明依赖的系统运行前，主线程阻塞等待对应屏障的未完成作业归零（等待期间协助执行作业排空，不会等待其他屏障的作业）；该屏障本帧未提交任何作业时静默跳过；等待超过 60 秒抛出异常。
-- 不挂屏障的 `AddParallelSystem` 行为不变：仍在调度组末尾统一等待。
+- 默认的 `SafeSynchronous` 会在每次提交返回前等待完成。`ManualBarriers` 和 `Pipelined` 允许异步提交，组结束时会等待剩余作业。并行作业内部禁止再次提交作业。
+- `DirectStructuralChanges` 只在依赖已满足的系统间优先调度。该系统运行前会等待全部作业，仍有作业运行时禁止直接改动结构。
+- 等待超时由 `WorldOptions.JobTimeoutMs` 控制，默认 60 秒，0 表示不限时。超时会暂停世界并推迟命令回放。`ResetAfterFault()` 等待在途作业结束并回放待处理命令后恢复更新。
 
 
 ---
 
 ## 关系（Relation）
 
-实体间的关系以「**关系类型标记 + 目标实体**」表达：关系类型是空结构体（如 `public struct OwnedBy { }`），目标实体以**行内列**存储——每关系类型一列，同一 Archetype 内不同实体可持有不同目标。
+每个源实体在同一种关系下最多指向一个目标。多个源实体可以共享目标。关系类型参与原型匹配，目标保存在实体行中。替换同类型的目标会原地更新并同步反向索引。
+
+下面的例子让物品离开已销毁的背包，并保留等级组件。
 
 ```csharp
-public struct OwnedBy { }   // 关系类型标记（空结构体）
+using var world = new World();
+world.RegisterRelation<ContainedBy>(RelationTargetDestroyPolicy.RemoveRelation);
+world.RegisterRelation<ChildOf>(RelationTargetDestroyPolicy.CascadeDestroy);
 
-world.AddRelation<OwnedBy>(item, player);                       // 建立关系（同类型覆盖目标，原地写行，零迁移）
-world.RemoveRelation<OwnedBy>(item);                             // 移除关系类型位
-world.TryGetRelationTarget<OwnedBy>(item, out var owner);        // 读目标（悬挂目标需自行校验 IsAlive）
-foreach (var item in world.GetEntitiesWithRelation<OwnedBy>(player)) { }  // 按目标查询（类型位筛表 + 行内过滤）
-foreach (var child in world.GetChildren(player)) { }             // 零堆子实体枚举（任一关系类型目标指向 player）
-world.DestroyEntity(player, cascade: true);                      // 级联删除子实体（默认 false 不级联）
+var bag = world.CreateEntity();
+var item = world.CreateEntity(new ItemLevel(5));
+world.AddRelation<ContainedBy>(item, bag);
+foreach (var member in world.GetEntitiesWithRelation<ContainedBy>(bag))
+    Console.WriteLine(member);
+
+world.DestroyEntity(bag);
+Console.WriteLine(world.IsAlive(item));                         // True
+Console.WriteLine(world.GetComponent<ItemLevel>(item).Value);  // 5
+Console.WriteLine(world.TryGetRelationTarget<ContainedBy>(item, out _)); // False
+
+public struct ContainedBy { }
+public struct ChildOf { }
+public readonly record struct ItemLevel(int Value);
 ```
 
-### 语义约定
+### 目标销毁策略
 
-- **一对一覆盖**：同一关系类型重复 `AddRelation` 覆盖目标值（原地写行，零迁移）；新增/移除关系类型位才触发 Archetype 迁移。
-- **悬挂惰性**：目标实体销毁后关系值不清除；读取/查询结果用 `World.EManager.IsAlive` 校验。`DestroyEntity(deadTarget, cascade: true)` 可清理仍指向它的悬挂实体。
-- **级联删除**：`cascade: true` 时先删自身再递归删子实体，互指环天然终止（无防环集合）；对已销毁实体调用会清理其悬挂子实体。
-- **遍历约定**：枚举器遍历期间不可执行结构变更（实体增删/迁移）。
-- **按目标查询**：`GetEntitiesWithRelation` / `GetChildren` 基于关系目标索引，复杂度 O(子实体数)；目标销毁后索引中的悬挂条目保留（与行内值的惰性清理语义一致）。
-- **限制**：关系类型上限 63（索引 0 保留给 Empty）；不支持关系携带数据、多目标 1:N（可用组件或中间实体表达）。
+每个 World 独立配置关系类型，直接删除、批量删除、按查询删除和命令回放使用相同规则。
+
+| 策略 | 目标销毁后 |
+| --- | --- |
+| `RemoveRelation` | 解除关系并保留源实体。普通销毁默认使用此策略。 |
+| `CascadeDestroy` | 继续销毁源实体。循环关系中的每个实体只销毁一次。 |
+| `KeepDangling` | 保留原目标句柄与反向索引。使用 `world.IsAlive(target)` 判断目标是否仍存活。 |
+
+- 旧项目若依赖默认保留悬挂关系，请在销毁前注册 `KeepDangling`。已销毁的目标不能用于建立新关系。
+- `CreateEntity(archetype)` 只接受本世界中不含关系的原型。创建时需要关系可用 `CreateEntityWithRelation<T>(target)`，也可以先创建带组件的实体，再调用 `AddRelation<T>(entity, target)`。
+- `Entity` 句柄仅在创建它的 World 内有效。句柄只保存编号和版本，跨世界可能出现相同的值，不能用 `IsAlive` 区分句柄来自哪个世界。
+- `cascade: true` 使未配置的关系也参与级联。显式注册的策略优先。同一来源存在多条指向该目标的关系时，任一条要求级联就会销毁来源。
+- `GetChildren(target)` 返回所有关系的来源并去重。`GetEntitiesWithRelation<T>(target)` 按类型筛选。两种查询只遍历指向该目标的来源，顺序不保证，遍历时请避免结构修改。
+- 关系类型最多 63 种。物品等级等持久属性放在源实体上。
 
 ### 已知事项
 
@@ -267,17 +288,27 @@ world.DestroyEntity(player, cascade: true);                      // 级联删除
 - 并行系统可通过命令缓冲修改关系（`world.CommandBuffer.AddRelation` / `RemoveRelation`，回放时虚拟实体自动解析为真实实体）；主线程场景直接调用 World 方法即可。
 
 
+## 结构修改与命令回放
+
+- `AddComponent<T>(entity)` 仅补齐缺失组件。`AddOrSetComponent(entity, value)` 和带值的 `AddComponent` 会写入或覆盖值。直接调用 `World.SetComponent` 要求组件已存在，命令缓冲的 `SetComponent` 兼容原有的添加或覆盖语义。
+- `CommandBuffer.CreateEntity()` 记录创建命令。虚拟句柄只在该批命令内有效。回放会忽略指向已销毁实体的写入，回调新写入的命令顺延到下一批。
+- 如果命令执行失败，本批已经执行的修改保留，尚未执行的命令丢弃。回调写入的下一批命令不受影响。
+- 按查询删除只接受本世界的查询。直接调用会立即确定待删实体集合，缓冲命令在回放时确定集合。
+- `World.Tick` 每次最多执行 `MaxFixedStepsPerTick` 个固定步，默认 8，超出部分丢弃整步并保留插值余量。呈现组之后会执行自定义系统组。`SetSystemEnabled<T>` 对所有组中该类型的系统生效。
+
 ## 更多说明
 
 - 世界组件（WorldComponent，旧名 SharedComponent 已废弃）与 ECS 实体组件（Entity Component）的**类型不能相同**：同一个 `T` 不允许同时作为世界组件与实体组件使用。
 - 世界组件语义：每种类型一个 world 级单例值（按类型 Set 覆盖与读写），并非 Unity DOTS 中按值分 archetype 的 shared component；跨系统共享全局状态用它，实体分组请用普通组件。
-- 并行 worker 模式：`WorldOptions.ParallelJobs` 可选 `Disabled`（不启用并行）、`GlobalSharedWorkers`（默认，全部 World 共享进程级 worker 池，worker 数固定为处理器核数减一）与 `PerWorldWorkers`（显式选择后，每 World 创建独立 worker 组，多 World 场景线程数随 World 数量增长）。
+- 并行 worker 模式：`WorldOptions.ParallelJobs` 可选 `Disabled`（不启用并行）、`GlobalSharedWorkers`（默认，全部 World 共享进程级 worker 池，worker 数为处理器核数减一，最少 1 个，最多 16 个）与 `PerWorldWorkers`（显式选择后，每 World 创建独立 worker 组，多 World 场景线程数随 World 数量增长）。
 - 并行调度模式：`WorldOptions.ParallelScheduling` 默认是 `SafeSynchronous`，每次 `AddParallelSystem` 调用内部仍按分片并行，但返回前会等待本批次完成；`ManualBarriers` 保留异步提交，由调用方负责使用屏障同步依赖并保证并发访问安全。
 - 命令缓冲组件数据命令：`CommandBuffer.AddComponent/SetComponent(Entity, T)` 仅支持 `unmanaged` 结构体（含 `bool` 等基础字段的结构体可用）；含引用字段的结构体与 `class` 组件不支持带数据载荷的命令，可用无载荷的 `AddComponent<T>(Entity)`。
 - `CommandBuffer.ModifyComponent`：按掩码整体切换实体组件集合，回放时保留实体既有关系类型。
 - `SkipUnchanged`：在调用点捕获结构版本快照，遍历时跳过快照前未再被触碰的块/段；版本粒度按块（同一块内新增的实体会使整块进入遍历）。
-- 查询组件个数上限默认 8（`Query<T1,...,T8>`、`Deconstruct`、隐式转换与委托签名同上限）；可用 `tools/gen-arity.ps1 -Arity N` 重新生成（上限 64）。注意 `ValueTuple` 最多 8 个元素：9 元起元组隐式转换不可用，仅 `Deconstruct` 与单列转换。
-- 系统 `OnUpdate` 抛异常：调度组记录并继续执行剩余系统，作业排空后以 `AggregateException` 聚合抛出；组结束时仍尝试回放已记录命令，避免命令静默滞留。逻辑组失败时本轮呈现组不会运行。若更新与回放均失败，会聚合两类异常；屏障等待与作业执行异常立即抛出。
+- 查询组件个数上限默认 8，可用 `pwsh tools/gen-arity.ps1 -Arity N` 重新生成（上限 64）。从 9 个组件起，生成器仅提供解构与单列转换。
+- 启用 `ContinuousIntegrationBuild=true` 的构建需要 PowerShell 7（`pwsh`），会执行 `tools/gen-arity.ps1 -Check` 校验生成代码。若自定义查询上限，请同步调整脚本默认值。
+- 默认情况下，系统的 `OnUpdate` 抛异常后，同组其余系统继续运行。`FaultWorld` 策略会停止调度并标记世界故障。调度器等待屏障失败时也会停止调度后续系统。
+- 除等待超时或世界已释放外，框架会等在途作业结束，再尝试回放命令。系统或作业异常会汇总为 `AggregateException`，回放也失败时会一并报告。逻辑组失败时本轮呈现组不会运行。
 - 更新循环禁止重入：系统更新期间再次调用 `Update` / `UpdateSimulation` / `UpdatePresentation` / `FixedUpdate` 抛异常。
 - 错误与异常消息在库内倾向使用**简体中文**（便于阅读源码与日志）。
 - 若需发布 NuGet，可在 `ExtenderApp.ECS.csproj` 中补充包元数据（`PackageId`、`Authors`、`Description` 等）。

@@ -7,7 +7,7 @@
     用法：
         pwsh tools/gen-arity.ps1            # 重新生成并写回 src 下的生成区
         pwsh tools/gen-arity.ps1 -Check     # 漂移检测：与模板输出不一致时以退出码 1 失败
-        pwsh tools/gen-arity.ps1 -Arity 8   # 按 1..8 个组件生成（默认 5）
+        pwsh tools/gen-arity.ps1 -Arity 8   # 按 1..8 个组件生成（默认 8）
 
     注意：
         - 行类型 EntityQueryRow<T1..Tn> 的元组隐式转换受 ValueTuple 上限约束：元素数超过 8 的元组转换会被跳过
@@ -17,7 +17,7 @@
 param(
     [switch]$Check,
     [ValidateRange(1, 64)]
-    [int]$Arity = 5
+    [int]$Arity = 8
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,22 +81,22 @@ function Render-EntityQueryTyped {
         /// </summary>
         public bool IsEmpty => _core == null;
 
-        internal EntityQuery(EntityQueryCore core, bool skipUnchanged = false)
+        internal EntityQuery(EntityQueryCore core, ulong skipUnchangedVersion = 0)
         {
             _core = core;
-            _skipUnchangedVersion = skipUnchanged ? _core.GetStructureVersion() : 0;
+            _skipUnchangedVersion = skipUnchangedVersion;
         }
 
         /// <summary>
         /// 返回一个新的查询副本，其遍历时只产出本次调用后结构版本发生变化的块。
         /// </summary>
-        public EntityQuery$g SkipUnchanged(bool skip = true) => new(_core, skip);
+        public EntityQuery$g SkipUnchanged(bool skip = true) => new(_core, skip ? _core.GetStructureVersion() : 0);
 
         /// <summary>
         /// 返回一个新的查询副本，其匹配时排除包含 TWithout 组件的实体（等价于追加 WithNone）。TWithout 与 Query/All 组件重叠时抛出。
         /// </summary>
         public EntityQuery$g Without<TWithout>()
-            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())));
+            => new(_core.WithNone(new ComponentMask(EntityQueryBuilder.CheckAndGetComponent<TWithout>())), _skipUnchangedVersion);
 
         /// <summary>
         /// 获取用于 foreach 的行枚举器，枚举每一行中的各组件访问器及实体信息。
@@ -118,7 +118,7 @@ function Render-EntityQueryTyped {
             EntityQueryDelegateInvoker.Invoke((EntityQuery)this, @delegate);
         }
 
-        public static implicit operator EntityQuery(EntityQuery$g query) => new(query._core);
+        public static implicit operator EntityQuery(EntityQuery$g query) => new(query._core, query._skipUnchangedVersion);
     }
 "@
     }

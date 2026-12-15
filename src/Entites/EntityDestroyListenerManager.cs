@@ -2,8 +2,7 @@ namespace ExtenderApp.ECS.Entities
 {
     /// <summary>
     /// 实体销毁监听管理器。 按组件类型登记 <see cref="IEntityDestroyListener{TComponent}" />，
-    /// 同一组件类型至多登记一个监听器（后登记覆盖先登记）。 实体销毁时单次遍历全部条目：
-    /// 实体掩码命中条目组件类型即读取该组件当前值并立即回调，不保存任何快照。 仅主线程访问。
+    /// 每个组件类型最多一个监听器，派发期间的注册变更仅影响后续通知。
     /// </summary>
     internal sealed class EntityDestroyListenerManager
     {
@@ -16,6 +15,7 @@ namespace ExtenderApp.ECS.Entities
         /// 已登记组件类型的联合掩码，用于 O(1) 判定被销毁实体是否与任何监听相关。
         /// </summary>
         private ComponentMask _listenedMask;
+        private ListenerEntry[]? _snapshot;
 
         /// <summary>
         /// 登记指定组件类型的销毁监听器。 同一组件类型至多登记一个：重复登记同一实例为 no-op（覆盖自身），登记不同实例覆盖旧监听器。
@@ -37,6 +37,7 @@ namespace ExtenderApp.ECS.Entities
 
             _entries.Add(new ListenerEntry<TComponent, TListener>(listener));
             _listenedMask.Add(componentType);
+            _snapshot = null;
         }
 
         /// <summary>
@@ -58,31 +59,34 @@ namespace ExtenderApp.ECS.Entities
             }
 
             _listenedMask.Remove(componentType);
+            _snapshot = null;
         }
 
-        /// <summary>
-        /// 派发销毁通知：实体行移除之前调用。 第一阶段对全部命中条目捕获组件当前值（回调期间行可能被嵌套销毁的尾交换移动，先捕获保证各监听器都拿到本实体的销毁前值），
-        /// 第二阶段统一回调。 回调内销毁其它实体安全（嵌套派发各自捕获，LIFO 栈保证重入序）；回调内销毁同一实体会导致递归回调，属未定义行为。 回调抛异常直接上抛，本次事件剩余监听器不再调用。
-        /// </summary>
-        /// <param name="archetype">实体销毁前所属的原型。</param>
-        /// <param name="archetypeIndex">实体在原型的行索引。</param>
-        public void NotifyDestroyed(Archetype archetype, int archetypeIndex)
+        /// <summary>通知本次销毁命中的全部监听器，并保留各回调抛出的异常。</summary>
+        internal void NotifyDestroyed(Archetype archetype, int archetypeIndex, ref List<Exception>? errors)
         {
             if (_listenedMask.IsEmpty || archetype.ComponentMask.None(_listenedMask))
                 return;
 
-            // 第一阶段：行未被回调改动时捕获全部命中条目的组件值
-            for (int i = 0; i < _entries.Count; i++)
+            var entries = _snapshot ??= _entries.ToArray();
+            ComponentMask captured = default;
+            foreach (var entry in entries)
             {
-                var entry = _entries[i];
-                if (archetype.ComponentMask.On(entry.ComponentType))
-                    entry.TryCapture(archetype, archetypeIndex);
+                if (archetype.ComponentMask.On(entry.ComponentType) && entry.TryCapture(archetype, archetypeIndex))
+                    captured.Add(entry.ComponentType);
             }
-
-            // 第二阶段：统一回调（嵌套销毁按 LIFO 栈各自取值）
-            for (int i = 0; i < _entries.Count; i++)
+            foreach (var entry in entries)
             {
-                _entries[i].InvokeIfCaptured();
+                if (!captured.On(entry.ComponentType))
+                    continue;
+                try
+                {
+                    entry.InvokeIfCaptured();
+                }
+                catch (Exception ex)
+                {
+                    (errors ??= new()).Add(ex);
+                }
             }
         }
 
@@ -92,6 +96,7 @@ namespace ExtenderApp.ECS.Entities
         public void Clear()
         {
             _entries.Clear();
+            _snapshot = null;
             _listenedMask = default;
         }
 

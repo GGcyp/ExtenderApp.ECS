@@ -42,6 +42,9 @@ namespace ExtenderApp.ECS
         /// </summary>
         public void Dispose()
         {
+            if (IsDisposed)
+                return;
+            PrepareDispose();
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
 
@@ -81,13 +84,25 @@ namespace ExtenderApp.ECS
         /// </summary>
         public async ValueTask DisposeAsync()
         {
+            if (IsDisposed)
+                return;
+            PrepareDispose();
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
 
-            await DisposeAsyncCore().ConfigureAwait(false);
-            Dispose(false); // 同步释放非托管资源
-            GC.SuppressFinalize(this);
+            try
+            {
+                await DisposeAsyncCore().ConfigureAwait(false);
+            }
+            finally
+            {
+                Dispose(false);
+                GC.SuppressFinalize(this);
+            }
         }
+
+        /// <summary>在进入释放状态前检查是否可以安全释放。失败后允许重试。</summary>
+        protected virtual void PrepareDispose() { }
 
         /// <summary>
         /// 提供异步释放的核心实现。
@@ -102,6 +117,7 @@ namespace ExtenderApp.ECS
         /// </summary>
         protected virtual ValueTask DisposeAsyncManagedResources()
         {
+            DisposeManagedResources();
             return ValueTask.CompletedTask;
         }
 

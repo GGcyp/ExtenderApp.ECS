@@ -1,5 +1,3 @@
-using ExtenderApp.ECS.Entities;
-
 namespace ExtenderApp.ECS.Queries
 {
     /// <summary>
@@ -8,19 +6,20 @@ namespace ExtenderApp.ECS.Queries
     /// </summary>
     public struct ChildrenEntityEnumerator
     {
-        private readonly Dictionary<Entity, int>? _children;
-        private Dictionary<Entity, int>.KeyCollection.Enumerator _enumerator;
+        private readonly bool _hasChildren;
+        private Dictionary<Entity, ulong>.Enumerator _enumerator;
 
-        internal ChildrenEntityEnumerator(Dictionary<Entity, int>? children)
+        /// <summary>绑定指向目标的源实体集合。</summary>
+        internal ChildrenEntityEnumerator(Dictionary<Entity, ulong>? children)
         {
-            _children = children;
-            _enumerator = children?.Keys.GetEnumerator() ?? default;
+            _hasChildren = children is not null;
+            _enumerator = children?.GetEnumerator() ?? default;
         }
 
         /// <summary>
         /// 当前枚举到的实体。
         /// </summary>
-        public Entity Current => _enumerator.Current;
+        public Entity Current => _enumerator.Current.Key;
 
         /// <summary>
         /// 获取自身枚举器以支持 foreach。
@@ -31,12 +30,6 @@ namespace ExtenderApp.ECS.Queries
         /// 移动到下一个关系目标匹配的实体。
         /// </summary>
         /// <returns> 存在下一项返回 true；否则返回 false。 </returns>
-        public bool MoveNext()
-        {
-            if (_children == null)
-                return false;
-
-            return _enumerator.MoveNext();
-        }
+        public bool MoveNext() => _hasChildren && _enumerator.MoveNext();
     }
 }

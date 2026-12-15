@@ -137,6 +137,7 @@ public sealed class WorldRelationTests
     public void TryGetRelationTarget_DeadTarget_IsAliveFalse()
     {
         using var world = new World();
+        world.RegisterRelation<TestChildOf>(RelationTargetDestroyPolicy.KeepDangling);
         var child = world.CreateEntity();
         var parent = world.CreateEntity();
 
@@ -345,6 +346,7 @@ public sealed class WorldRelationTests
     public void GetEntitiesWithRelation_DeadTarget_StillReturnsStaleEntities()
     {
         using var world = new World();
+        world.RegisterRelation<TestChildOf>(RelationTargetDestroyPolicy.KeepDangling);
         var parent = world.CreateEntity();
         var child = world.CreateEntity();
         world.AddRelation<TestChildOf>(child, parent);
@@ -470,7 +472,7 @@ public sealed class WorldRelationTests
     }
 
     [Fact]
-    public void DestroyEntity_CascadeFalse_KeepsHangingChildren()
+    public void DestroyEntity_CascadeFalse_KeepsChildrenAlive()
     {
         using var world = new World();
         var parent = world.CreateEntity();

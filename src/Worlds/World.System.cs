@@ -19,7 +19,7 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// Tick 累加器的固定步长余量（秒）。
         /// </summary>
-        private float _fixedAccumulator;
+        private double _fixedAccumulator;
 
         /// <summary>
         /// 当前更新阶段是否允许直接结构修改；由调度器在运行每个系统前后切换。
@@ -35,6 +35,7 @@ namespace ExtenderApp.ECS
             if (_systemsCreated)
                 throw new InvalidOperationException("系统已初始化，勿重复调用 InitializeSystems。");
 
+            _fixedAccumulator = 0;
             SGManager.OnCreate(this);
             _systemsCreated = true;
         }
@@ -61,6 +62,8 @@ namespace ExtenderApp.ECS
         public void StopSystems()
         {
             ThrowIfNotMainThread();
+            if (PJManager.OutstandingJobs != 0)
+                throw new InvalidOperationException("并行作业仍在运行，暂时无法停止或销毁系统。");
             if (_updateInProgress)
                 throw new InvalidOperationException("禁止在系统更新期间调用 StopSystems。");
 
@@ -77,6 +80,8 @@ namespace ExtenderApp.ECS
         public void DestroySystems()
         {
             ThrowIfNotMainThread();
+            if (PJManager.OutstandingJobs != 0)
+                throw new InvalidOperationException("并行作业仍在运行，暂时无法停止或销毁系统。");
             if (_updateInProgress)
                 throw new InvalidOperationException("禁止在系统更新期间调用 DestroySystems。");
 
@@ -219,7 +224,7 @@ namespace ExtenderApp.ECS
             => RunGuarded(nameof(UpdateSimulation), deltaTime, SGManager.OnUpdateSimulation);
 
         /// <summary>
-        /// 仅驱动渲染每帧系统组；组结束后回放命令缓冲；不推进累计时间与帧序号。
+        /// 依次驱动呈现组和自定义组，每组结束后回放命令缓冲，不推进累计时间与帧序号。
         /// </summary>
         /// <remarks>
         /// 呈现阶段使用的 <see cref="SystemUpdateContext.Time"/> 与 <see cref="SystemUpdateContext.FrameIndex"/> 为当前已模拟到的权威值，不会在呈现调用中额外递增。典型宿主：每个显示帧在若干次 <see cref="UpdateSimulation"/> 之后调用一次本方法。
@@ -242,21 +247,29 @@ namespace ExtenderApp.ECS
 
         /// <summary>
         /// 单墙钟帧驱动：累加器按 <see cref="WorldOptions.FixedDeltaTime"/> 拆分执行 N 次固定步长逻辑，
-        /// 随后以插值因子 alpha（累加器余量 / 固定步长）驱动一次呈现组。
+        /// 超过 MaxFixedStepsPerTick 的整步会被丢弃，保留余量用于呈现组插值，随后执行自定义组。
         /// </summary>
         /// <param name="deltaTime">本墙钟帧与上一帧的时间间隔（秒）。</param>
         public void Tick(float deltaTime)
+            => RunGuarded(nameof(Tick), deltaTime, RunTick);
+
+        private void RunTick(float deltaTime)
         {
-            ThrowIfNotMainThread();
+            double step = Options.FixedDeltaTime;
             _fixedAccumulator += deltaTime;
-            float fixedDelta = Options.FixedDeltaTime;
-            while (_fixedAccumulator >= fixedDelta)
+            double budget = Options.MaxFixedStepsPerTick * step;
+            if (_fixedAccumulator >= budget + step)
+                _fixedAccumulator = budget + _fixedAccumulator % step;
+
+            for (int i = 0; i < Options.MaxFixedStepsPerTick && _fixedAccumulator >= step; i++)
             {
-                FixedUpdate(fixedDelta);
-                _fixedAccumulator -= fixedDelta;
+                SGManager.OnFixedUpdate(Options.FixedDeltaTime);
+                _fixedAccumulator -= step;
+                if (IsDisposed)
+                    return;
             }
 
-            UpdatePresentation(deltaTime, fixedDelta > 0 ? _fixedAccumulator / fixedDelta : 0f);
+            SGManager.OnUpdatePresentation(deltaTime, (float)(_fixedAccumulator / step));
         }
 
         /// <summary>
@@ -265,12 +278,15 @@ namespace ExtenderApp.ECS
         private void RunGuarded(string operationName, float deltaTime, Action<float> update)
         {
             ThrowIfNotMainThread();
-            if (_faulted)
-                throw new InvalidOperationException($"World“{Name}”处于故障状态（FaultWorld 策略），请调用 ResetAfterFault 后重试。");
+            ThrowIfDisposed();
+            if (!float.IsFinite(deltaTime) || deltaTime < 0)
+                throw new ArgumentOutOfRangeException(nameof(deltaTime), "时间间隔必须是非负有限值。");
+            if (_faulted || PJManager.HasTimedOut)
+                throw new InvalidOperationException($"World“{Name}”处于故障状态，请调用 ResetAfterFault 后重试。");
 
             ThrowIfSystemsRunning(operationName);
-            if (_updateInProgress)
-                throw new InvalidOperationException("禁止在系统更新期间重入 World 更新循环。");
+            if (_updateInProgress || Structure.IsDestroying || CommandReader.IsPlaying)
+                throw new InvalidOperationException("禁止在系统更新、销毁通知或命令回放期间重入 World 更新循环。");
 
             _updateInProgress = true;
             try
@@ -292,7 +308,8 @@ namespace ExtenderApp.ECS
             }
         }
 
-        private void ThrowIfUpdateInProgress()
+        /// <summary>检查是否允许注册系统或变更系统组。</summary>
+        internal void ThrowIfUpdateInProgress()
         {
             ThrowIfNotMainThread();
             if (_updateInProgress)
@@ -300,7 +317,7 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
-        /// 启用或禁用指定系统（禁用的系统在更新中跳过）。
+        /// 启用或禁用所有组中指定类型的系统。
         /// </summary>
         public void SetSystemEnabled<TSystem>(bool enabled) where TSystem : ISystem
         {

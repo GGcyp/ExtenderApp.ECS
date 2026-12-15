@@ -27,7 +27,7 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
-        /// 使用指定 Archetype 创建一个实体。
+        /// 使用本世界中仅包含组件的原型创建实体。关系需要另行指定存活的目标。
         /// </summary>
         /// <param name="archetype">目标 Archetype。</param>
         /// <returns>新创建的实体句柄。</returns>
@@ -36,7 +36,12 @@ namespace ExtenderApp.ECS
         {
             ThrowIfStructuralChangeForbidden();
             ArgumentNullException.ThrowIfNull(archetype, nameof(archetype));
+            ObjectDisposedException.ThrowIf(archetype.IsDisposed, archetype);
 
+            if (!archetype.BelongsTo(this))
+                throw new ArgumentException("原型不属于当前世界。", nameof(archetype));
+            if (!archetype.RelationTypes.IsEmpty)
+                throw new ArgumentException("含关系的原型缺少目标。请使用 CreateEntityWithRelation 或创建实体后调用 AddRelation。", nameof(archetype));
             return CreateEntityPrivate(archetype);
         }
 
@@ -231,76 +236,22 @@ namespace ExtenderApp.ECS
 
         #region Destroy
 
-        /// <summary>
-        /// 销毁指定实体，回收其资源并从所属 Archetype 中移除对应槽位。 不级联删除子实体（关系目标指向它的实体保持悬挂）。
-        /// </summary>
-        /// <param name="entity">要销毁的实体句柄。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void DestroyEntity(Entity entity)
-        {
-            DestroyEntity(entity, false);
-        }
+        /// <summary>判断实体句柄在当前世界中是否仍然有效。</summary>
+        public bool IsAlive(Entity entity) => !IsDisposed && EManager.IsAlive(entity);
 
-        /// <summary>
-        /// 销毁指定实体。 cascade 为 true 时递归级联删除所有子实体（任一关系类型的目标实体等于该实体的实体）。
-        /// </summary>
-        /// <param name="entity">要销毁的实体句柄。</param>
-        /// <param name="cascade">是否级联删除子实体，默认 false（子实体保持悬挂）。</param>
+        /// <summary>按关系策略销毁实体。未配置策略的关系默认解除。</summary>
+        public void DestroyEntity(Entity entity) => DestroyEntity(entity, false);
+
+        /// <summary>按关系策略销毁实体。cascade 为 true 时，未配置策略的关系也级联销毁。</summary>
         public void DestroyEntity(Entity entity, bool cascade)
-        {
-            ThrowIfStructuralChangeForbidden();
-            if (cascade)
-                DestroyEntityCascade(entity);
-            else
-                EManager.DestroyEntity(entity);
-        }
+            => Structure.Destroy(new ReadOnlySpan<Entity>(in entity), cascade);
 
-        /// <summary>
-        /// 批量销毁实体（不级联）。
-        /// </summary>
-        /// <param name="entities">要销毁的实体集合。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void DestroyEntity(ReadOnlySpan<Entity> entities)
-        {
-            DestroyEntity(entities, false);
-        }
+        /// <summary>按关系策略批量销毁实体。</summary>
+        public void DestroyEntity(ReadOnlySpan<Entity> entities) => DestroyEntity(entities, false);
 
-        /// <summary>
-        /// 批量销毁实体。 cascade 为 true 时对每个实体递归级联删除子实体（先删自身再删子实体，互指环天然终止，无需防环集合）。
-        /// </summary>
-        /// <param name="entities">要销毁的实体集合。</param>
-        /// <param name="cascade">是否级联删除子实体，默认 false。</param>
+        /// <summary>按关系策略批量销毁实体。显式注册的策略优先于 cascade。</summary>
         public void DestroyEntity(ReadOnlySpan<Entity> entities, bool cascade)
-        {
-            ThrowIfStructuralChangeForbidden();
-            if (!cascade)
-            {
-                EManager.DestroyEntity(entities);
-                return;
-            }
-
-            foreach (var entity in entities)
-                DestroyEntityCascade(entity);
-        }
-
-        /// <summary>
-        /// 级联删除核心：先收集子实体（关系目标指向当前实体的存活实体）并删除自身，再逐个递归级联删除子实体。 「先删自身」的顺序使互指环天然终止：环中实体被删后，另一侧收集时它已不在任何表中，不会再次被枚举。 无需 IsAlive 检查：删除已销毁实体是安全
-        /// no-op（EntityManager 内部按版本校验拦截）。 注意：对已销毁实体调用级联删除会清理仍悬挂指向它的实体（行内目标值未清除，仍会被收集）。 IsEmpty 短路保留：关系目标列未写入时的默认值即 Entity.Empty，防止误把「未设置目标」的行收集进来。 收集使用局部列表：遍历期间删除行会破坏段迭代，必须先收集再删（级联删除为低频操作，此分配可接受）。
-        /// </summary>
-        private void DestroyEntityCascade(Entity entity)
-        {
-            if (entity.IsEmpty)
-                return;
-
-            var children = new List<Entity>();
-            foreach (var child in GetChildren(entity))
-                children.Add(child);
-
-            EManager.DestroyEntity(entity);
-
-            foreach (var child in children)
-                DestroyEntityCascade(child);
-        }
+            => Structure.Destroy(entities, cascade);
 
         #endregion Destroy
 

@@ -1,42 +1,33 @@
-using ExtenderApp.ECS.Entities;
-
 namespace ExtenderApp.ECS.Queries
 {
-    /// <summary>
-    /// 关系目标实体枚举器。 基于关系目标索引维护的子实体集合枚举，复杂度 O(子实体数)。
-    /// 注意：遍历期间不可执行结构变更。
-    /// </summary>
+    /// <summary>枚举以指定关系指向目标的实体。枚举期间禁止结构修改。</summary>
     public struct RelationTargetEntityEnumerator
     {
-        private readonly HashSet<Entity>? _children;
-        private HashSet<Entity>.Enumerator _enumerator;
+        private readonly ulong _filter;
+        private Dictionary<Entity, ulong>.Enumerator _enumerator;
 
-        internal RelationTargetEntityEnumerator(HashSet<Entity>? children)
+        /// <summary>选择目标下具有指定关系的源实体。</summary>
+        internal RelationTargetEntityEnumerator(Dictionary<Entity, ulong>? sources, ushort type)
         {
-            _children = children;
-            _enumerator = children?.GetEnumerator() ?? default;
+            _filter = sources is null ? 0UL : 1UL << type;
+            _enumerator = sources?.GetEnumerator() ?? default;
         }
 
-        /// <summary>
-        /// 当前枚举到的实体。
-        /// </summary>
-        public Entity Current => _enumerator.Current;
+        /// <summary>当前匹配的源实体。</summary>
+        public Entity Current => _enumerator.Current.Key;
 
-        /// <summary>
-        /// 获取自身枚举器以支持 foreach。
-        /// </summary>
+        /// <summary>返回当前枚举器。</summary>
         public RelationTargetEntityEnumerator GetEnumerator() => this;
 
-        /// <summary>
-        /// 移动到下一个关系目标匹配的实体。
-        /// </summary>
-        /// <returns> 存在下一项返回 true；否则返回 false。 </returns>
+        /// <summary>移动到下一个具有指定关系的源实体。</summary>
         public bool MoveNext()
         {
-            if (_children == null)
+            if (_filter == 0)
                 return false;
-
-            return _enumerator.MoveNext();
+            while (_enumerator.MoveNext())
+                if ((_enumerator.Current.Value & _filter) != 0)
+                    return true;
+            return false;
         }
     }
 }

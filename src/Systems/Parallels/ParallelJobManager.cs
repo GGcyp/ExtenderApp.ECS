@@ -14,6 +14,34 @@ namespace ExtenderApp.ECS.Systems
     /// </summary>
     internal sealed class ParallelJobManager : DisposableObject
     {
+        [ThreadStatic]
+        private static bool _executing;
+
+        /// <summary>当前线程是否正在执行并行作业，包括主线程协助执行的作业。</summary>
+        internal static bool IsExecuting => _executing;
+
+        /// <summary>
+        /// 执行一件作业：异常记录到作业所属管理器，完成后通知其更新计数与事件。本地 worker 与主线程协助路径共用。
+        /// </summary>
+        internal static void ExecuteWorkItem(ParallelJobWorkItem task)
+        {
+            bool previous = _executing;
+            _executing = true;
+            try
+            {
+                task.Execute();
+            }
+            catch (Exception ex)
+            {
+                task.Manager.RecordException(task, ex);
+            }
+            finally
+            {
+                _executing = previous;
+                task.Manager.CompleteWorkItem(task);
+            }
+        }
+
         private readonly bool _workersEnabled;
 
         /// <summary>
@@ -66,6 +94,26 @@ namespace ExtenderApp.ECS.Systems
         private Exception? _firstJobException;
 
         private int _outstandingJobs;
+
+        /// <summary>等待超时后暂停调度，直到世界完成恢复。</summary>
+        internal bool HasTimedOut { get; private set; }
+
+        /// <summary>在所有在途作业结束后恢复作业调度。</summary>
+        internal void RecoverAfterTimeout()
+        {
+            WaitUntilJobsCompleted();
+            HasTimedOut = false;
+        }
+
+        /// <summary>拒绝非世界线程、嵌套作业及超时后的提交。</summary>
+        internal void CheckSubmission()
+        {
+            ThrowIfDisposed();
+            if (IsExecuting || Environment.CurrentManagedThreadId != _ownerThreadId)
+                throw new InvalidOperationException("仅允许在创建 World 的主线程提交并行作业，禁止在并行作业内嵌套提交。");
+            if (HasTimedOut)
+                throw new InvalidOperationException("并行作业等待已超时，请先恢复世界。");
+        }
 
         /// <summary>
         /// 为 true 时 <see cref="AddWorkItem" /> 会将作业交给后台 worker；为 false 时调用会抛出异常。
@@ -125,7 +173,7 @@ namespace ExtenderApp.ECS.Systems
                 WorkerLoop,
                 _cts!.Token,
                 TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
-                TaskScheduler.Default);
+                TaskScheduler.Default).Unwrap();
 
             _workerTasks!.Add(workerTask);
         }
@@ -143,7 +191,7 @@ namespace ExtenderApp.ECS.Systems
                         break;
 
                     while (reader.TryRead(out var task))
-                        GlobalWorkerPool.ExecuteWorkItem(task);
+                        ExecuteWorkItem(task);
                 }
             }
             catch (OperationCanceledException)
@@ -151,7 +199,7 @@ namespace ExtenderApp.ECS.Systems
             }
             catch (Exception ex)
             {
-                // 作业异常已在 GlobalWorkerPool.ExecuteWorkItem 中记录，此处仅兜底 Channel 基础设施异常。
+                // 作业异常已在 ExecuteWorkItem 中记录，此处仅兜底 Channel 基础设施异常。
                 Interlocked.CompareExchange(ref _firstJobException, ex, null);
             }
         }
@@ -174,6 +222,8 @@ namespace ExtenderApp.ECS.Systems
         internal void CompleteWorkItem(ParallelJobWorkItem task)
         {
             var barrierState = task.BarrierState;
+            task.Manager = null!;
+            task.BarrierState = null;
             task.Return();
             if (barrierState is not null && Interlocked.Decrement(ref barrierState.Outstanding) == 0)
                 TrySet(barrierState.Drained);
@@ -245,10 +295,7 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="barrier">屏障标记类型；null 表示不参与屏障。</param>
         public void AddWorkItem(ParallelJobWorkItem workItem, Type? barrier)
         {
-            if (Environment.CurrentManagedThreadId != _ownerThreadId)
-                throw new InvalidOperationException(
-                    "仅允许在创建 World 的主线程提交并行作业；并行作业内禁止嵌套提交（会死锁或破坏屏障状态）。");
-
+            CheckSubmission();
             if (!_workersEnabled)
             {
                 throw new InvalidOperationException(
@@ -325,7 +372,7 @@ namespace ExtenderApp.ECS.Systems
                 ? GlobalWorkerPool.TryEnqueue(task)
                 : _workItemChannel!.Writer.TryWrite(task);
             if (!enqueued)
-                GlobalWorkerPool.ExecuteWorkItem(task);
+                ExecuteWorkItem(task);
         }
 
         /// <summary>
@@ -342,7 +389,7 @@ namespace ExtenderApp.ECS.Systems
             {
                 int requeueCount = 0;
                 while (TryStealWork(out var task, ref requeueCount))
-                    GlobalWorkerPool.ExecuteWorkItem(task);
+                    ExecuteWorkItem(task);
 
                 if (Volatile.Read(ref _outstandingJobs) == 0)
                     break;
@@ -353,6 +400,7 @@ namespace ExtenderApp.ECS.Systems
                     int elapsed = (int)sw.ElapsedMilliseconds;
                     if (elapsed >= _jobTimeoutMs)
                     {
+                        HasTimedOut = true;
                         throw new TimeoutException(
                             $"并行作业在 {_jobTimeoutMs} ms 内未完成（未完成数={Volatile.Read(ref _outstandingJobs)}）。");
                     }
@@ -367,7 +415,7 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 阻塞直至指定屏障上的作业全部执行完毕。等待期间主线程会 TryRead 并执行作业以协助排空（可能顺手执行其他屏障的作业，无害且加速整体）； 无就绪作业时在该屏障的完成事件上短时阻塞。该屏障从未提交过作业时立即返回。
+        /// 等待指定屏障的作业完成。主线程只协助执行本屏障的作业，未提交过作业的屏障立即返回。
         /// </summary>
         /// <param name="barrier">屏障标记类型（如 <c>typeof(TBarrier)</c>）。</param>
         internal void WaitUntilBarrierCompleted(Type barrier)
@@ -387,7 +435,7 @@ namespace ExtenderApp.ECS.Systems
                 {
                     // 其他屏障的作业放回队尾：兑现「等待本屏障不会执行其他屏障的作业」的承诺，避免主线程被无关屏障的慢作业卡住；
                     // 连续放回达到上限则停止协助，防止通道仅剩该作业时反复取放自旋。
-                    if (task.BarrierState is not null && !ReferenceEquals(task.BarrierState, state))
+                    if (!ReferenceEquals(task.BarrierState, state))
                     {
                         RequeueWorkItem(task);
                         if (++requeueCount >= MaxStealRequeueCount)
@@ -396,7 +444,7 @@ namespace ExtenderApp.ECS.Systems
                     }
 
                     requeueCount = 0;
-                    GlobalWorkerPool.ExecuteWorkItem(task);
+                    ExecuteWorkItem(task);
                 }
 
                 if (Volatile.Read(ref state.Outstanding) == 0)
@@ -408,6 +456,7 @@ namespace ExtenderApp.ECS.Systems
                     int elapsed = (int)((Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency);
                     if (elapsed >= _jobTimeoutMs)
                     {
+                        HasTimedOut = true;
                         throw new TimeoutException(
                             $"屏障“{barrier.Name}”上的并行作业在 {_jobTimeoutMs} ms 内未完成（未完成数={Volatile.Read(ref state.Outstanding)}）。");
                     }
@@ -442,6 +491,7 @@ namespace ExtenderApp.ECS.Systems
                 }
             }
 
+            _cts?.Dispose();
             _allJobsDrained?.Dispose();
             if (_barrierStates is not null)
             {

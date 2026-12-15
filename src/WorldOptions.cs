@@ -40,6 +40,9 @@ namespace ExtenderApp.ECS
         /// 固定步长（秒），供 World.Tick 的累加器按此拆分固定步长逻辑。默认 1/60。
         /// </summary>
         public float FixedDeltaTime { get; init; } = 1f / 60f;
+
+        /// <summary>单次 Tick 最多执行的固定步数，超出部分丢弃整步并保留插值余量。</summary>
+        public int MaxFixedStepsPerTick { get; init; } = 8;
     }
 
     /// <summary>

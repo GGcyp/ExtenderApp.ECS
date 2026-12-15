@@ -14,6 +14,9 @@ namespace ExtenderApp.ECS
         internal DateTime CreationTime { get; }
 
         internal EntityManager EManager { get; }
+
+        /// <summary>当前世界的实体结构修改入口。</summary>
+        internal EntityStructuralChanger Structure { get; }
         internal EntityDestroyListenerManager DestroyListenerManager { get; }
         internal ArchetypeManager AManager { get; }
         internal StructureVersionManager SVManager { get; }
@@ -58,14 +61,20 @@ namespace ExtenderApp.ECS
         public World(string name, WorldOptions? options)
         {
             options ??= WorldOptions.Default;
-            if (options.FixedDeltaTime <= 0)
+            if (!float.IsFinite(options.FixedDeltaTime) || options.FixedDeltaTime <= 0)
                 throw new ArgumentOutOfRangeException(nameof(options), $"FixedDeltaTime 必须为正数，当前值 {options.FixedDeltaTime}。");
+
+            if (options.MaxFixedStepsPerTick <= 0)
+                throw new ArgumentOutOfRangeException(nameof(options), "MaxFixedStepsPerTick 必须为正数。");
+            if (options.JobTimeoutMs < 0)
+                throw new ArgumentOutOfRangeException(nameof(options), "JobTimeoutMs 必须为非负数。");
 
             Options = options;
             Name = name;
             OwnerThreadId = Environment.CurrentManagedThreadId;
             DestroyListenerManager = new();
-            EManager = new(DestroyListenerManager, OwnerThreadId);
+            EManager = new(OwnerThreadId);
+            Structure = new(this);
             SVManager = new();
 
             ArchetypeRepository = new();
@@ -73,9 +82,9 @@ namespace ExtenderApp.ECS
             EQManager = new(ArchetypeRepository, SVManager);
             WCManager = new();
 
-            ECStorage = new();
+            ECStorage = new(ArchetypeRepository);
             CommandBuffer = new(ECStorage);
-            CommandReader = new EntityCommandReader(ECStorage, EManager, AManager, EQManager, this);
+            CommandReader = new EntityCommandReader(this);
 
             PJManager = new ParallelJobManager(options.ParallelJobs, options.ParallelScheduling, options.JobTimeoutMs);
             SGManager = new();
@@ -88,9 +97,14 @@ namespace ExtenderApp.ECS
         /// </summary>
         internal void PlaybackRecordedCommands()
         {
-            if (PJManager.OutstandingJobs != 0)
-                throw new InvalidOperationException("存在未完成的并行作业，禁止回放命令缓冲。请先等待并行作业全部完成。");
+            ThrowIfNotMainThread();
+            ThrowIfDisposed();
+            if (ParallelJobManager.IsExecuting || PJManager.OutstandingJobs != 0 || PJManager.HasTimedOut)
+                throw new InvalidOperationException("并行作业尚未安全结束，禁止回放命令缓冲。");
+            if (Structure.IsDestroying)
+                throw new InvalidOperationException("禁止在实体销毁期间回放命令缓冲。");
 
+            bool previous = _directStructuralChangeAllowed;
             _directStructuralChangeAllowed = true;
             try
             {
@@ -98,7 +112,7 @@ namespace ExtenderApp.ECS
             }
             finally
             {
-                _directStructuralChangeAllowed = false;
+                _directStructuralChangeAllowed = previous;
             }
         }
 
@@ -114,6 +128,9 @@ namespace ExtenderApp.ECS
         internal void ThrowIfStructuralChangeForbidden()
         {
             ThrowIfNotMainThread();
+            ThrowIfDisposed();
+            if (ParallelJobManager.IsExecuting || PJManager.OutstandingJobs != 0 || PJManager.HasTimedOut)
+                throw new InvalidOperationException("并行作业尚未安全结束，禁止直接修改世界结构。");
             if (_updateInProgress && !_directStructuralChangeAllowed)
                 throw new InvalidOperationException("当前系统未声明直接结构修改（SystemConfig.DirectStructuralChanges）。请改用 CommandBuffer 延迟修改，或在注册系统时声明该权限。");
         }
@@ -132,49 +149,77 @@ namespace ExtenderApp.ECS
         internal void SetFaulted() => _faulted = true;
 
         /// <summary>
-        /// 清除故障状态（FaultWorld 策略），使世界可继续更新。
+        /// 恢复发生故障的世界。等待超时后需先排空作业并回放未处理的命令。
         /// </summary>
         public void ResetAfterFault()
         {
             ThrowIfNotMainThread();
+            ThrowIfDisposed();
+            if (_updateInProgress || ParallelJobManager.IsExecuting || Structure.IsDestroying || CommandReader.IsPlaying)
+                throw new InvalidOperationException("系统更新、作业执行、实体销毁或命令回放期间禁止恢复世界。");
+            if (PJManager.HasTimedOut)
+            {
+                PJManager.RecoverAfterTimeout();
+                PlaybackRecordedCommands();
+            }
             _faulted = false;
         }
 
-        protected override void DisposeManagedResources()
+        private Exception? _disposeJobError;
+
+        /// <summary>等待并行作业退出后才允许释放世界。超时时保留资源并允许重试。</summary>
+        protected override void PrepareDispose()
         {
-            bool drained = false;
+            if (ParallelJobManager.IsExecuting)
+                throw new InvalidOperationException("不能在并行作业内释放世界。");
+            if (Structure.IsDestroying || CommandReader.IsPlaying)
+                throw new InvalidOperationException("实体销毁或命令回放期间不能释放世界。");
             try
             {
-                // 先排空在途并行作业，再停止/销毁系统：OnStop/OnDestroy 释放的资源可能仍被作业使用。
                 PJManager.WaitUntilJobsCompleted();
-                drained = true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (PJManager.OutstandingJobs == 0)
             {
-                // 排空失败（超时或作业异常）：跳过系统回调与资源释放，避免作业对已释放数据的访问。
-                System.Diagnostics.Debug.WriteLine($"World“{Name}”销毁时排空并行作业失败，跳过资源释放：{ex}");
+                _disposeJobError = ex;
             }
+        }
 
-            if (!drained)
-                return;
-
+        /// <summary>停止系统并释放世界拥有的资源，回调异常在清理后统一报告。</summary>
+        protected override void DisposeManagedResources()
+        {
+            List<Exception>? errors = _disposeJobError is null ? null : new() { _disposeJobError };
+            _disposeJobError = null;
             if (_systemsStarted)
             {
-                SGManager.OnStop();
+                Release(SGManager.OnStop);
                 _systemsStarted = false;
             }
-
             if (_systemsCreated)
             {
-                SGManager.OnDestroy();
+                Release(SGManager.OnDestroy);
                 _systemsCreated = false;
             }
 
-            PJManager.Dispose();
-            base.DisposeManagedResources();
+            Release(PJManager.Dispose);
+            Release(ECStorage.Dispose);
             DestroyListenerManager.Clear();
-            WCManager.Dispose();
-            AManager.Dispose();
+            Release(WCManager.Dispose);
+            Release(AManager.Dispose);
+            base.DisposeManagedResources();
+            if (errors is not null)
+                throw new AggregateException($"释放世界“{Name}”期间发生异常。", errors);
+
+            void Release(Action cleanup)
+            {
+                try
+                {
+                    cleanup();
+                }
+                catch (Exception ex)
+                {
+                    (errors ??= new()).Add(ex);
+                }
+            }
         }
     }
 }

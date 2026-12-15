@@ -44,11 +44,14 @@ namespace ExtenderApp.ECS.Archetypes
         public int Count => _list.Count;
 
         /// <summary>
-        /// 仓库结构版本：每次新增或移除 Archetype 递增，查询侧据此整体重建匹配集。
+        /// 仓库发生新增、移除或替换时递增，供查询判断是否需要刷新。
         /// </summary>
         public int Version => _version;
 
         private int _version;
+
+        /// <summary>删除或替换原型后，已有查询必须重新匹配。</summary>
+        internal int Revision { get; private set; }
 
         public ArchetypeRepository()
         {
@@ -104,9 +107,11 @@ namespace ExtenderApp.ECS.Archetypes
                     _dictionary[key] = value;
                     if (!ReferenceEquals(oldValue, value))
                     {
-                        int idx = _list.IndexOf(oldValue);
+                        int idx = _list.FindIndex(candidate => ReferenceEquals(candidate, oldValue));
                         if (idx >= 0)
                             _list[idx] = value;
+                        Revision++;
+                        _version++;
                     }
                     return;
                 }
@@ -147,6 +152,7 @@ namespace ExtenderApp.ECS.Archetypes
                 return false;
 
             _list.Remove(archetype);
+            Revision++;
             _version++;
             return true;
         }

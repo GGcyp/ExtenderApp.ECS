@@ -13,7 +13,7 @@ namespace ExtenderApp.ECS.Commands
     /// - 写入采用分段 arena（CommandBufferChunk），支持并发通过原子预留（CAS）追加字节；
     /// - 每条命令采用固定头部 <see cref="EntityCommandHead"/>，随后为目标实体字段（占位或真实实体），以及可选的数据区；
     /// - 当命令需要包含二进制数据（例如组件数据或查询描述符）时，会在头部的 <c>DataLength</c> 字段中注明字节长度；回放方须据此安全读取；
-    /// - 回放后必须调用存储的 Clear/Dispose 路径以归还租用的数组缓冲。
+    /// - 回放期间产生的命令在下一批执行。
     /// 
     /// 线程安全：该类的写入方法均为线程安全（适用于多个写线程并发向同一缓冲追加），但回放必须在主线程进行以保证实体/原型数据一致性。
     /// </summary>
@@ -25,7 +25,7 @@ namespace ExtenderApp.ECS.Commands
         private readonly EntityCommandStorage _storage;
 
         /// <summary>
-        /// 构造：创建首个活动段并初始化虚拟实体计数器（由存储负责）。
+        /// 绑定当前世界的命令存储。
         /// </summary>
         internal EntityCommandBuffer(EntityCommandStorage storage)
         {
@@ -36,7 +36,12 @@ namespace ExtenderApp.ECS.Commands
         /// 创建一个新的虚拟实体（id 负数），并写入创建命令到缓冲区（线程安全）。回放时会替换为实际实体。
         /// </summary>
         /// <returns>返回新创建的虚拟实体</returns>
-        public Entity CreateEntity() => _storage.CreateEntity();
+        public Entity CreateEntity()
+        {
+            var entity = _storage.AllocateVirtualEntity();
+            WriteSimpleCommand(EntityCommandType.CreateEntity, entity);
+            return entity;
+        }
 
         /// <summary>
         /// 写入销毁实体命令到缓冲区（线程安全）。
@@ -61,6 +66,7 @@ namespace ExtenderApp.ECS.Commands
             WriteTypeCommand(EntityCommandType.RemoveComponent, entity, compType.TypeIndex);
         }
 
+        /// <summary>补齐缺失的组件，保留已有组件值。</summary>
         public void AddComponent<T>(Entity entity)
         {
             if (entity.IsEmpty)
@@ -71,7 +77,7 @@ namespace ExtenderApp.ECS.Commands
         }
 
         /// <summary>
-        /// 写入添加组件命令并包含组件数据（按值序列化）。
+        /// 写入添加组件命令，回放时覆盖已有组件值。
         /// </summary>
         public void AddComponent<T>(Entity entity, T component) where T : unmanaged
         {
@@ -83,7 +89,7 @@ namespace ExtenderApp.ECS.Commands
         }
 
         /// <summary>
-        /// 写入设置组件命令并包含组件数据（按值序列化）。
+        /// 写入设置组件命令，回放时自动添加缺失的组件。
         /// </summary>
         public void SetComponent<T>(Entity entity, T component) where T : unmanaged
         {
@@ -94,17 +100,20 @@ namespace ExtenderApp.ECS.Commands
             WriteTypeAndDataCommand(EntityCommandType.SetComponent, entity, compType.TypeIndex, component);
         }
 
+        /// <summary>添加缺失组件或更新已有组件的值。</summary>
+        public void AddOrSetComponent<T>(Entity entity, T component) where T : unmanaged
+            => SetComponent(entity, component);
+
+        /// <summary>将实体的组件集合切换为指定原型的组件集合，保留关系。</summary>
         public void ModifyComponent(Entity entity, Archetype archetype)
         {
+            ArgumentNullException.ThrowIfNull(archetype);
             ModifyComponent(entity, archetype.ComponentMask);
         }
 
         /// <summary>
-        /// 切换组件命令并包含组件数据（按值序列化）。回放时如果实体已存在该组件则设置，否则添加。
+        /// 切换组件集合，保留关系与共有组件值。
         /// </summary>
-        /// <typeparam name="T">组件类型</typeparam>
-        /// <param name="entity">目标实体</param>
-        /// <param name="component">组件数据</param>
         public void ModifyComponent(Entity entity, ComponentMask componentTypes)
         {
             if (entity.IsEmpty)
@@ -147,63 +156,25 @@ namespace ExtenderApp.ECS.Commands
         public void RemoveRelation<T>(Entity entity) where T : struct
             => RemoveRelation(entity, RelationType.Create<T>());
 
-        /// <summary>
-        /// 写入按查询删除实体的命令的序列化格式说明（回放端应按此格式解析）：
-        /// 数据区布局（按字节顺序）：
-        /// - Query: <see cref="ComponentMask"/>（表示主查询掩码，非空）
-        /// - All: <see cref="ComponentMask"/>（可为空）
-        /// - Any: <see cref="ComponentMask"/>（可为空）
-        /// - None: <see cref="ComponentMask"/>（可为空）
-        /// - Relation: <see cref="Entities.RelationMask"/>（可为空）
-        /// 
-        /// 注：由于命令流需要统一的头部与实体字段，占用实体字段位置写入 <see cref="Entity.Empty"/> 作为占位，实际回放时使用上面序列化的查询描述符来匹配并删除实体。
-        /// </summary>
+        /// <summary>记录按查询删除命令，匹配范围在回放时确定。</summary>
         public void DestroyEntityForQuery(EntityQuery query)
         {
             if (query.IsEmpty)
                 return;
+            if (!query.Core.BelongsTo(_storage.Repository))
+                throw new ArgumentException("查询不属于当前世界。", nameof(query));
 
-            DestroyEntityForQuery(query.QueryDesc);
-        }
-
-        /// <summary>
-        /// 内部写入：将 <see cref="EntityQueryDesc"/> 序列化并追加为一条 <see cref="EntityCommandType.DestroyEntitiesForQuery"/> 命令。
-        /// 方法不会执行回放，仅将命令二进制写入当前活动段（或新增段）。
-        /// </summary>
-        internal void DestroyEntityForQuery(EntityQueryDesc desc)
-        {
-            if (desc.IsEmpty)
-                return;
-
-            int headSize = Marshal.SizeOf<EntityCommandHead>();
-            int entitySize = Unsafe.SizeOf<Entity>();
-            int compMaskSize = Marshal.SizeOf<ComponentMask>();
-            int relationSize = Marshal.SizeOf<Entities.RelationMask>();
-            int dataLength = compMaskSize * 4 + relationSize;
-            ushort dataLenByte = (ushort)dataLength;
-
-            int required = headSize + entitySize + dataLength; // head + placeholder entity + data
-
-            var seg = _storage.GetBufferChunk(required, out int offset);
-            var span = seg.Buffer.AsSpan(0, seg.Capacity);
-
-            EntityCommandHead head = new(EntityCommandType.DestroyEntitiesForQuery, dataLenByte);
-            MemoryMarshal.Write(span.Slice(offset, headSize), in head);
-
-            var emptyEntity = Entity.Empty;
-            MemoryMarshal.Write(span.Slice(offset + headSize, entitySize), in emptyEntity);
-
-            int writePos = offset + headSize + entitySize;
-            MemoryMarshal.Write(span.Slice(writePos, compMaskSize), in desc.Query);
-            writePos += compMaskSize;
-            MemoryMarshal.Write(span.Slice(writePos, compMaskSize), in desc.All);
-            writePos += compMaskSize;
-            MemoryMarshal.Write(span.Slice(writePos, compMaskSize), in desc.Any);
-            writePos += compMaskSize;
-            MemoryMarshal.Write(span.Slice(writePos, compMaskSize), in desc.None);
-            writePos += compMaskSize;
-
-            MemoryMarshal.Write(span.Slice(writePos, relationSize), in desc.Relation);
+            int dataLength = Unsafe.SizeOf<EntityQueryDesc>() + sizeof(ulong);
+            int headerSize = Unsafe.SizeOf<EntityCommandHead>();
+            int prefix = headerSize + Unsafe.SizeOf<Entity>();
+            var segment = _storage.GetBufferChunk(prefix + dataLength, out int offset);
+            var span = segment.Buffer.AsSpan(offset, prefix + dataLength);
+            var head = new EntityCommandHead(EntityCommandType.DestroyEntitiesForQuery, checked((ushort)dataLength));
+            MemoryMarshal.Write(span, in head);
+            MemoryMarshal.Write(span[headerSize..], in Entity.Empty);
+            MemoryMarshal.Write(span[prefix..], in query.QueryDesc);
+            ulong version = query.SkipUnchangedVersion;
+            MemoryMarshal.Write(span[(prefix + Unsafe.SizeOf<EntityQueryDesc>())..], in version);
         }
 
         #region Write

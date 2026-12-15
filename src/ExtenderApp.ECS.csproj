@@ -12,4 +12,8 @@
     <InternalsVisibleTo Include="ECSTest" />
   </ItemGroup>
 
+  <Target Name="CheckGeneratedQueries" BeforeTargets="CoreCompile" Condition="'$(ContinuousIntegrationBuild)' == 'true'">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)../tools/gen-arity.ps1&quot; -Check" />
+  </Target>
+
 </Project>

@@ -58,6 +58,7 @@ namespace ExtenderApp.ECS.Systems
         /// <param name="system">系统调度上下文</param>
         internal void AddSystem(SystemSchedulerContext system)
         {
+            world?.ThrowIfUpdateInProgress();
             if (world is null)
             {
                 _groups.Add(system);
@@ -140,13 +141,8 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 调度组更新时间
+        /// 执行已启用的系统，等待作业完成并汇总系统和作业错误。
         /// </summary>
-        /// <param name="updateContext">系统组更新时间上下文</param>
-        /// <remarks>
-        /// 系统 OnUpdate 抛异常时记录并继续执行剩余系统，组内作业排空后以 AggregateException 聚合抛出；
-        /// 屏障等待与作业执行异常不在此捕获（属调度基础设施失败，立即抛出）。
-        /// </remarks>
         public override void OnUpdate(ref SystemGroupUpdateContext updateContext)
         {
             SystemUpdateContext systemUpdateContext = new(world.WCManager,
@@ -163,9 +159,10 @@ namespace ExtenderApp.ECS.Systems
                 updateContext.Alpha);
 
             List<Exception>? exceptions = null;
-            bool waitFailed = false;
             foreach (var group in _orderedGroups)
             {
+                if (world.IsDisposed || parallelScheduler.HasTimedOut)
+                    break;
                 if (!group.Enabled)
                     continue;
 
@@ -184,8 +181,7 @@ namespace ExtenderApp.ECS.Systems
                 catch (Exception ex)
                 {
                     (exceptions ??= new()).Add(ex);
-                    waitFailed = true;
-                    if (world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
+                    if (parallelScheduler.HasTimedOut || world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
                         world.SetFaulted();
                     break;
                 }
@@ -200,7 +196,7 @@ namespace ExtenderApp.ECS.Systems
                 catch (Exception ex)
                 {
                     (exceptions ??= new()).Add(ex);
-                    if (world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
+                    if (parallelScheduler.HasTimedOut || world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
                     {
                         world.SetFaulted();
                         break;
@@ -212,8 +208,15 @@ namespace ExtenderApp.ECS.Systems
                 }
             }
 
+            if (parallelScheduler.HasTimedOut)
+            {
+                world.SetFaulted();
+                if (exceptions is null)
+                    exceptions = new() { new TimeoutException("并行作业等待已超时，世界暂停更新。") };
+            }
+
             Exception? jobException = null;
-            if (!waitFailed)
+            if (!parallelScheduler.HasTimedOut && !world.IsDisposed)
             {
                 try
                 {
@@ -228,7 +231,7 @@ namespace ExtenderApp.ECS.Systems
             if (jobException is not null)
             {
                 (exceptions ??= new()).Add(jobException);
-                if (world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
+                if (parallelScheduler.HasTimedOut || world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
                     world.SetFaulted();
             }
 
@@ -304,7 +307,6 @@ namespace ExtenderApp.ECS.Systems
 
             var outEdges = new List<int>[count];
             var inDegree = new int[count];
-            var edgeBits = new ulong[(count * count + 63) / 64];
             for (int i = 0; i < count; i++)
                 outEdges[i] = new List<int>();
 
@@ -312,18 +314,6 @@ namespace ExtenderApp.ECS.Systems
             {
                 outEdges[from].Add(to);
                 inDegree[to]++;
-            }
-
-            bool HasEdge(int from, int to)
-            {
-                int idx = from * count + to;
-                return (edgeBits[idx >> 6] & (1UL << (idx & 63))) != 0;
-            }
-
-            void SetEdge(int from, int to)
-            {
-                int idx = from * count + to;
-                edgeBits[idx >> 6] |= 1UL << (idx & 63);
             }
 
             for (int i = 0; i < count; i++)
@@ -334,7 +324,6 @@ namespace ExtenderApp.ECS.Systems
                     if (!typeToIndex.TryGetValue(type, out int other))
                         throw new InvalidOperationException($"系统“{context.Name}”声明的 RunBeforeSystems 类型 {type.Name} 未注册到系统组“{Name}”。");
 
-                    SetEdge(other, i);
                     AddEdge(other, i);
                 }
 
@@ -343,7 +332,6 @@ namespace ExtenderApp.ECS.Systems
                     if (!typeToIndex.TryGetValue(type, out int other))
                         throw new InvalidOperationException($"系统“{context.Name}”声明的 RunAfterSystems 类型 {type.Name} 未注册到系统组“{Name}”。");
 
-                    SetEdge(i, other);
                     AddEdge(i, other);
                 }
             }
@@ -375,26 +363,11 @@ namespace ExtenderApp.ECS.Systems
                 }
             }
 
-            for (int i = 0; i < count; i++)
-            {
-                if (!_groups[i].DirectStructuralChanges)
-                    continue;
-
-                for (int j = 0; j < count; j++)
-                {
-                    if (j == i || _groups[j].DirectStructuralChanges)
-                        continue;
-
-                    if (!HasEdge(i, j) && !HasEdge(j, i))
-                        AddEdge(i, j);
-                }
-            }
-
-            var queue = new PriorityQueue<int, int>();
+            var queue = new PriorityQueue<int, (bool Normal, int Order)>();
             for (int i = 0; i < count; i++)
             {
                 if (inDegree[i] == 0)
-                    queue.Enqueue(i, i);
+                    queue.Enqueue(i, (!_groups[i].DirectStructuralChanges, i));
             }
 
             int sorted = 0;
@@ -404,7 +377,7 @@ namespace ExtenderApp.ECS.Systems
                 foreach (int next in outEdges[index])
                 {
                     if (--inDegree[next] == 0)
-                        queue.Enqueue(next, next);
+                        queue.Enqueue(next, (!_groups[next].DirectStructuralChanges, next));
                 }
             }
 

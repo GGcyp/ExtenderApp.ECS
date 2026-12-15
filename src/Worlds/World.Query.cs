@@ -71,17 +71,9 @@ namespace ExtenderApp.ECS
 
         #endregion Query
 
-        /// <summary>
-        /// 删除指定查询匹配的所有实体。 该方法会遍历查询匹配的所有实体并调用 EManager.DestroyEntity() 来销毁它们。
-        /// </summary>
-        /// <param name="query">查询到的实体集合。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        /// <summary>销毁当前世界查询所匹配的实体。</summary>
         public void DestroyEntitiesForQuery(EntityQuery query)
-        {
-            ThrowIfNotMainThread();
-
-            EManager.DestroyEntitiesForQuery(query);
-        }
+            => EntityQueryExpansion.DestroyEntitiesForQuery(this, query);
 
         /// <summary>
         /// 创建一个实体查询构建器，用于按条件链式构造 EntityQuery。

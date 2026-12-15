@@ -173,9 +173,7 @@ namespace ExtenderApp.ECS.Systems
         {
             SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick, 1f);
             RunGroupAndPlayback(_defaultFrameGroup, ref updateContext);
-            RunGroupAndPlayback(_presentationFrameGroup, ref updateContext);
-            foreach (var group in _extraGroups)
-                RunGroupAndPlayback(group, ref updateContext);
+            RunPresentation(ref updateContext);
             time += deltaTime;
             frameIndex++;
         }
@@ -185,30 +183,28 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         /// <param name="deltaTime">本模拟步的时间间隔（秒）。</param>
         public void OnUpdateSimulation(float deltaTime)
-            => RunSingleFrameGroup(_defaultFrameGroup, deltaTime, 1f, advanceTimeAndFrame: true);
+        {
+            SystemGroupUpdateContext context = new(deltaTime, time, frameIndex, fixedTime, fixedTick, 1f);
+            RunGroupAndPlayback(_defaultFrameGroup, ref context);
+            time += deltaTime;
+            frameIndex++;
+        }
 
         /// <summary>
-        /// 仅调度每帧呈现组并回放命令缓冲；不修改 <see cref="time" /> 与 <see cref="frameIndex" />。
+        /// 调度呈现组及自定义组并分别回放命令缓冲；不修改 <see cref="time" /> 与 <see cref="frameIndex" />。
         /// </summary>
         /// <param name="deltaTime">本呈现步的时间间隔（秒）。</param>
         public void OnUpdatePresentation(float deltaTime, float alpha)
-            => RunSingleFrameGroup(_presentationFrameGroup, deltaTime, alpha, advanceTimeAndFrame: false);
-
-        /// <summary>
-        /// 对单个每帧组执行一次更新并回放命令缓冲；按标志决定是否推进累计时间与帧序号。
-        /// </summary>
-        /// <param name="group">要调度的每帧组。</param>
-        /// <param name="deltaTime">本步时间间隔（秒）。</param>
-        /// <param name="advanceTimeAndFrame">为 true 时在回放后将 <see cref="time" /> 增加 <paramref name="deltaTime" /> 且将 <see cref="frameIndex" /> 加一。</param>
-        private void RunSingleFrameGroup(SystemSchedulerGroup group, float deltaTime, float alpha, bool advanceTimeAndFrame)
         {
-            SystemGroupUpdateContext updateContext = new(deltaTime, time, frameIndex, fixedTime, fixedTick, alpha);
-            RunGroupAndPlayback(group, ref updateContext);
-            if (advanceTimeAndFrame)
-            {
-                time += deltaTime;
-                frameIndex++;
-            }
+            SystemGroupUpdateContext context = new(deltaTime, time, frameIndex, fixedTime, fixedTick, alpha);
+            RunPresentation(ref context);
+        }
+
+        private void RunPresentation(ref SystemGroupUpdateContext context)
+        {
+            RunGroupAndPlayback(_presentationFrameGroup, ref context);
+            foreach (var group in _extraGroups)
+                RunGroupAndPlayback(group, ref context);
         }
 
         /// <summary>
@@ -228,6 +224,8 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         private void RunGroupAndPlayback(SystemSchedulerGroup group, ref SystemGroupUpdateContext updateContext)
         {
+            if (_world is null || _world.IsDisposed)
+                return;
             Exception? updateException = null;
             try
             {
@@ -241,11 +239,14 @@ namespace ExtenderApp.ECS.Systems
             Exception? playbackException = null;
             try
             {
-                _world?.PlaybackRecordedCommands();
+                if (_world is { IsDisposed: false } && !_world.PJManager.HasTimedOut)
+                    _world.PlaybackRecordedCommands();
             }
             catch (Exception ex)
             {
                 playbackException = ex;
+                if (_world?.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
+                    _world.SetFaulted();
             }
 
             if (updateException is not null && playbackException is not null)
@@ -277,16 +278,17 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 按系统类型设置启用状态；系统未注册到任何内置组时抛出异常。
+        /// 设置所有内置组与自定义组中指定系统类型的启用状态。
         /// </summary>
         public void SetSystemEnabled<TSystem>(bool enabled) where TSystem : ISystem
         {
-            if (_defaultFrameGroup.TrySetSystemEnabled(typeof(TSystem), enabled) ||
-                _presentationFrameGroup.TrySetSystemEnabled(typeof(TSystem), enabled) ||
-                _fixedGroup.TrySetSystemEnabled(typeof(TSystem), enabled))
-                return;
-
-            throw new InvalidOperationException($"系统 {typeof(TSystem).Name} 未注册到任何系统组。");
+            bool found = _defaultFrameGroup.TrySetSystemEnabled(typeof(TSystem), enabled);
+            found |= _presentationFrameGroup.TrySetSystemEnabled(typeof(TSystem), enabled);
+            found |= _fixedGroup.TrySetSystemEnabled(typeof(TSystem), enabled);
+            foreach (var group in _extraGroups)
+                found |= group.TrySetSystemEnabled(typeof(TSystem), enabled);
+            if (!found)
+                throw new InvalidOperationException($"系统 {typeof(TSystem).Name} 未注册到任何系统组。");
         }
     }
 }

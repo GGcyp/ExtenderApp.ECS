@@ -12,7 +12,7 @@ namespace ExtenderApp.ECS.Queries
     /// 职责：
     /// - 持有查询描述 ( <see cref="EntityQueryDesc" />)；
     /// - 基于全局 Archetype 列表匹配出符合查询条件的 Archetype 集合；
-    /// - 管理匹配结果的有效性（当世界的 Archetype 列表发生变化时会触发重建）。
+    /// - 增量匹配新增原型，移除或替换原型时重新匹配。
     ///
     /// 说明：组件列的位置不会在此处固定缓存（以避免不同 Archetype 上列位置差异）， 组件列的动态解析由访问器层（如 <see cref="ArchetypeAccessor{T}" />）在运行时完成。 此类型只负责匹配与维护匹配集合的生命周期与版本检测。
     /// </summary>
@@ -51,7 +51,14 @@ namespace ExtenderApp.ECS.Queries
         /// <summary>
         /// 上次匹配扫描时的仓库结构版本，用于快速判断是否需要重建匹配列表。
         /// </summary>
-        private int lastRepositoryVersion;
+        private volatile int _lastRepositoryVersion;
+        private readonly Lock _matchLock = new();
+        private int _archetypeCount;
+        private int _revision;
+        private int _matchedThrough;
+
+        /// <summary>判断查询是否来自指定世界的原型仓库。</summary>
+        internal bool BelongsTo(ArchetypeRepository repository) => ReferenceEquals(_repository, repository);
 
         /// <summary>
         /// 获取当前查询匹配的实体总数。该属性会遍历匹配的 Archetype 链表并累加每个 Archetype 中的实体数量。
@@ -73,9 +80,16 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// 获取当前匹配的 Archetype 总数。该属性会遍历匹配的 Archetype 链表并累加每个 Archetype 中的实体数量。
+        /// 获取当前匹配的原型数量，包括暂时没有实体的原型。
         /// </summary>
-        public int ArchetypeCount { get; private set; }
+        public int ArchetypeCount
+        {
+            get
+            {
+                EnsureMatches();
+                return _archetypeCount;
+            }
+        }
 
         /// <summary>
         /// 获取当前查询的描述信息。返回值为只读引用以避免外部修改。
@@ -94,7 +108,6 @@ namespace ExtenderApp.ECS.Queries
             _repository = allArchetypeList;
             _desc = desc;
             _createCore = createCore;
-            lastRepositoryVersion = 0;
         }
 
         /// <summary>
@@ -171,35 +184,42 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// 确保当前缓存的匹配集合仍然有效。若仓库结构版本发生变化则触发整体重建匹配链表。
+        /// 补充新增原型的匹配结果，移除或替换原型后重新匹配。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void EnsureMatches()
         {
-            if (lastRepositoryVersion == _repository.Version)
-                return;
-
-            RebuildMatches();
-            lastRepositoryVersion = _repository.Version;
+            if (_lastRepositoryVersion != _repository.Version)
+                RefreshMatches();
         }
 
-        /// <summary>
-        /// 根据查询描述遍历仓库中全部 Archetype，筛选出满足条件的 Archetype 并重建匹配链表。
-        /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void RebuildMatches()
+        /// <summary>多个作业首次访问同一版本的查询时，只更新一次匹配结果。</summary>
+        private void RefreshMatches()
         {
-            head = null;
-            tail = null;
-            ArchetypeCount = 0;
-
-            foreach (var archetype in _repository.GetArchetypeSpan(0))
+            lock (_matchLock)
             {
-                if (MatchArchetype(archetype))
+                if (_lastRepositoryVersion == _repository.Version)
+                    return;
+
+                if (_revision != _repository.Revision)
                 {
-                    AppendSegment(archetype);
-                    ArchetypeCount++;
+                    head = tail = null;
+                    _archetypeCount = 0;
+                    _matchedThrough = 0;
+                    _revision = _repository.Revision;
                 }
+
+                foreach (var archetype in _repository.GetArchetypeSpan(_matchedThrough))
+                {
+                    if (MatchArchetype(archetype))
+                    {
+                        AppendSegment(archetype);
+                        _archetypeCount++;
+                    }
+                }
+
+                _matchedThrough = _repository.Count;
+                _lastRepositoryVersion = _repository.Version;
             }
         }
 

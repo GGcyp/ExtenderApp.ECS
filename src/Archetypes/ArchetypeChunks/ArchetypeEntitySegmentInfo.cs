@@ -66,6 +66,8 @@ namespace ExtenderApp.ECS.Archetypes
             removedHandle = ComponentHandles[index];
 
             int last = Count - 1;
+            var tail = Entities[last];
+            Entities[last] = Entity.Empty;
             if (index == last)
             {
                 // 清空槽位，避免残留引用让空段兜底回收（RemoveEmptySegments）把已输出/已搬走的句柄二次入池
@@ -74,7 +76,7 @@ namespace ExtenderApp.ECS.Archetypes
                 return;
             }
 
-            Entities[index] = changedEntity = Entities[last];
+            Entities[index] = changedEntity = tail;
             ComponentHandles[index] = changedHandle = ComponentHandles[last];
             // 清空尾部槽位，避免同一句柄对象在两个槽位被引用
             ComponentHandles[last] = null;

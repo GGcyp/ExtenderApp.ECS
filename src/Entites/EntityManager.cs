@@ -12,7 +12,7 @@ namespace ExtenderApp.ECS.Entities
     ///
     /// 主要职责：
     /// - 管理若干连续的实体段（EntitySegment），为实体分配全局 Id 与版本；
-    /// - 提供单个与批量的实体创建与销毁接口；
+    /// - 创建实体并回收已完成销毁通知的实体槽位；
     /// - 协助维护实体与 Archetype 之间的关联并处理索引变更；
     /// - 尽量复用已回收的段以减少频繁分配带来的开销。
     /// </summary>
@@ -29,7 +29,7 @@ namespace ExtenderApp.ECS.Entities
         private const int DefaultSegmentListSize = 128;
 
         /// <summary>
-        /// 单词最大批量创建/销毁数量。过大可能导致单次开销较高，过小则增加调用次数。
+        /// 单次批量创建的最大数量。
         /// </summary>
         private const int MaxBatchSize = 20000;
 
@@ -48,6 +48,9 @@ namespace ExtenderApp.ECS.Entities
         /// </summary>
         private const int MaxCachedSegments = 8;
 
+        /// <summary>已回收编号段再次分配时的起始版本，防止旧实体句柄重新有效。</summary>
+        private readonly Dictionary<int, uint> _retiredVersions = new();
+
         /// <summary>
         /// 段扫描提示：最近一次找到空槽位的段下标（环绕扫描），避免每次创建都从首段线性查找。
         /// </summary>
@@ -59,27 +62,20 @@ namespace ExtenderApp.ECS.Entities
         private int _aliveEntityCount;
 
         /// <summary>
-        /// 实体销毁监听管理器：销毁实体时负责捕获组件快照与派发监听回调。
-        /// </summary>
-        private readonly EntityDestroyListenerManager _destroyListenerManager;
-
-        /// <summary>
         /// 所属 World 的创建线程 Id（公开 API 的主线程校验依据）。
         /// </summary>
         internal int OwnerThreadId { get; }
 
         /// <summary>
-        /// 关系目标索引：按 (关系类型, 目标实体) 维护子实体集合，供 GetChildren / GetEntitiesWithRelation 快速查询。
+        /// 按目标实体记录各来源与关系类型，供反向查询和销毁清理使用。
         /// </summary>
         internal RelationTargetIndex RelationIndex { get; }
 
         /// <summary>
         /// 初始化新的 EntityManager 实例并添加首段。
         /// </summary>
-        /// <param name="destroyListenerManager">实体销毁监听管理器（由所属 World 创建并注入）。</param>
-        public EntityManager(EntityDestroyListenerManager destroyListenerManager, int ownerThreadId)
+        public EntityManager(int ownerThreadId)
         {
-            _destroyListenerManager = destroyListenerManager;
             OwnerThreadId = ownerThreadId;
             RelationIndex = new();
 
@@ -87,6 +83,15 @@ namespace ExtenderApp.ECS.Entities
             var first = new EntitySegment(1, DefaultSegmentSize);
             _segments = new(DefaultSegmentListSize);
             _segments.Add(first.StartIndex, first);
+        }
+
+        /// <summary>取得指定编号范围的空闲段并恢复其版本。</summary>
+        private EntitySegment RentSegment(int startIndex)
+        {
+            var segment = _cachedSegments.TryPop(out var cached) ? cached : new(startIndex, DefaultSegmentSize);
+            if (_retiredVersions.Remove(startIndex, out uint version) || segment.StartIndex != startIndex)
+                segment.Reset(startIndex, version);
+            return segment;
         }
 
         #region Create
@@ -137,8 +142,7 @@ namespace ExtenderApp.ECS.Entities
 
             // 若所有段都满，则在末尾追加新段并分配
             EntitySegment last = values[count - 1];
-            EntitySegment newSeg = _cachedSegments.TryPop(out var cached) ? cached : new(0, DefaultSegmentSize);
-            newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
+            EntitySegment newSeg = RentSegment(checked(last.StartIndex + DefaultSegmentSize));
             _segments.Add(newSeg.StartIndex, newSeg);
             _segmentScanHint = _segments.Count - 1;
 
@@ -219,8 +223,7 @@ namespace ExtenderApp.ECS.Entities
                 while (written < span.Length)
                 {
                     EntitySegment last = _segments.Values[_segments.Count - 1];
-                    EntitySegment newSeg = _cachedSegments.TryPop(out var cached) ? cached : new(0, DefaultSegmentSize);
-                    newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
+                    EntitySegment newSeg = RentSegment(checked(last.StartIndex + DefaultSegmentSize));
                     _segments.Add(newSeg.StartIndex, newSeg);
 
                     Span<int> requestSpan = localIndexBuffer.Slice(0, span.Length - written);
@@ -319,8 +322,7 @@ namespace ExtenderApp.ECS.Entities
                 while (written < span.Length)
                 {
                     EntitySegment last = _segments.Values[_segments.Count - 1];
-                    EntitySegment newSeg = _cachedSegments.TryPop(out var cached) ? cached : new(0, DefaultSegmentSize);
-                    newSeg.StartIndex = last.StartIndex + DefaultSegmentSize;
+                    EntitySegment newSeg = RentSegment(checked(last.StartIndex + DefaultSegmentSize));
                     _segments.Add(newSeg.StartIndex, newSeg);
 
                     Span<int> requestSpan = localIndexBuffer.Slice(0, span.Length - written);
@@ -364,53 +366,8 @@ namespace ExtenderApp.ECS.Entities
 
         #region Destroy
 
-        /// <summary>
-        /// 销毁指定实体信息。 若实体存在且版本匹配则释放其槽位并在必要时更新其 Archetype 中的索引。
-        /// </summary>
-        /// <param name="entity">要销毁的实体信息。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void DestroyEntity(Entity entity)
-        {
-            DestroyOne(entity);
-            RemoveEmptySegment();
-        }
-
-        /// <summary>
-        /// 批量销毁实体（分批处理以避免过大单次开销）。
-        /// </summary>
-        /// <param name="entities">待销毁实体集合。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void DestroyEntity(ReadOnlySpan<Entity> entities)
-        {
-            int offset = 0;
-            while (offset < entities.Length)
-            {
-                int batchSize = Math.Min(MaxBatchSize, entities.Length - offset);
-                DestroyEntityPrivate(entities.Slice(offset, batchSize));
-                offset += batchSize;
-            }
-        }
-
-        /// <summary>
-        /// 批量销毁实体的私有实现：遍历输入集合，查找对应段并回收槽位，最后尝试移除完全空闲的段。
-        /// </summary>
-        /// <param name="entities">待销毁实体集合。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void DestroyEntityPrivate(ReadOnlySpan<Entity> entities)
-        {
-            foreach (var entity in entities)
-                DestroyOne(entity);
-            RemoveEmptySegment();
-        }
-
-        /// <summary>
-        /// 销毁单个实体并触发销毁监听（单删与批删共用，覆盖直接销毁、级联、按查询销毁与命令回放等全部路径）。
-        /// 流程：存活校验 → 派发监听回调（读取组件当前值并立即回调，不保存快照） → 移除 Archetype 行（版本 +1）。
-        /// 注意：回调发生在行移除之前，回调内销毁其它实体安全（嵌套派发各读各的行）；
-        /// 回调内销毁同一实体会导致递归回调，属未定义行为，禁止。
-        /// </summary>
-        /// <param name="entity">要销毁的实体句柄。</param>
-        private void DestroyOne(Entity entity)
+        /// <summary>移除实体发出的关系并回收已完成销毁通知的实体。</summary>
+        internal void Release(Entity entity)
         {
             if (entity.IsEmpty)
                 return;
@@ -419,7 +376,6 @@ namespace ExtenderApp.ECS.Entities
                 return;
 
             ref var info = ref segment.GetEntityInfo(localIndex);
-            // 存活校验先于监听：无效句柄或版本不匹配不会触发回调（与 ReturnEntity 内部校验一致）
             if (info.Id == 0 || info.Version != entity.Version)
                 return;
 
@@ -428,7 +384,6 @@ namespace ExtenderApp.ECS.Entities
 
             if (archetype != null)
             {
-                // 先于监听回调从关系索引移除本实体（此时行未被动过，读取目标可靠）
                 foreach (var relationType in archetype.RelationTypes)
                 {
                     if (archetype.TryGetRelationTarget(relationType, archetypeIndex, out var relationTarget) &&
@@ -437,8 +392,6 @@ namespace ExtenderApp.ECS.Entities
                         RelationIndex.RemoveChild(relationType.TypeIndex, relationTarget, entity);
                     }
                 }
-
-                _destroyListenerManager.NotifyDestroyed(archetype, archetypeIndex);
             }
 
             if (segment.ReturnEntity(localIndex, entity.Version, out var changedEntity, out var removedArchetypeIndex))
@@ -447,6 +400,7 @@ namespace ExtenderApp.ECS.Entities
 
                 if (!changedEntity.IsEmpty)
                     TryChangedArchetypeIndex(changedEntity, removedArchetypeIndex);
+                RemoveEmptySegment();
             }
         }
 
@@ -461,6 +415,7 @@ namespace ExtenderApp.ECS.Entities
                     break;
 
                 var segment = _segments.Values[i];
+                _retiredVersions[segment.StartIndex] = segment.NextVersion;
                 _segments.Remove(segment.StartIndex);
                 if (_cachedSegments.Count < MaxCachedSegments)
                     _cachedSegments.Push(segment);
@@ -755,7 +710,18 @@ namespace ExtenderApp.ECS.Entities
             /// <summary>
             /// 段起始全局索引（用于计算实体的全局 Id）。
             /// </summary>
-            public int StartIndex { get; set; }
+            public int StartIndex { get; private set; }
+
+            /// <summary>该段下次启用时的起始版本，高于本轮所有已回收的句柄版本。</summary>
+            internal uint NextVersion { get; private set; }
+
+            /// <summary>将已完全回收的段用于指定的实体编号范围。</summary>
+            internal void Reset(int startIndex, uint version)
+            {
+                StartIndex = startIndex;
+                NextVersion = version;
+                Array.Fill(_entityInfos, new EntityInfo(0, version));
+            }
 
             /// <summary>
             /// 获取当前段内存活实体数量。
@@ -841,6 +807,7 @@ namespace ExtenderApp.ECS.Entities
                 archetypeIndex = info.ArchetypeIndex;
                 info.Archetype = default!;
                 info.Version++;
+                NextVersion = Math.Max(NextVersion, info.Version);
                 info.Id = 0;
                 _freeStack.Push(localIndex);
                 return true;

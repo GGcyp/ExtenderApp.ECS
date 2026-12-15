@@ -41,7 +41,7 @@ namespace ExtenderApp.ECS.Systems
                     () => WorkerLoop(JobChannel.Reader),
                     CancellationToken.None,
                     TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
-                    TaskScheduler.Default));
+                    TaskScheduler.Default).Unwrap());
             }
         }
 
@@ -57,25 +57,6 @@ namespace ExtenderApp.ECS.Systems
         public static bool TryDequeue([MaybeNullWhen(false)] out ParallelJobWorkItem workItem)
             => JobChannel.Reader.TryRead(out workItem);
 
-        /// <summary>
-        /// 执行一件作业：异常记录到作业所属管理器，完成后通知其更新计数与事件。本地 worker 与主线程协助路径共用。
-        /// </summary>
-        public static void ExecuteWorkItem(ParallelJobWorkItem task)
-        {
-            try
-            {
-                task.Execute();
-            }
-            catch (Exception ex)
-            {
-                task.Manager.RecordException(task, ex);
-            }
-            finally
-            {
-                task.Manager.CompleteWorkItem(task);
-            }
-        }
-
         private static async Task WorkerLoop(ChannelReader<ParallelJobWorkItem> reader)
         {
             while (await reader.WaitToReadAsync().ConfigureAwait(false))
@@ -84,7 +65,7 @@ namespace ExtenderApp.ECS.Systems
                 {
                     try
                     {
-                        ExecuteWorkItem(task);
+                        ParallelJobManager.ExecuteWorkItem(task);
                     }
                     catch (Exception ex)
                     {

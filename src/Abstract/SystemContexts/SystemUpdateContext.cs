@@ -198,18 +198,21 @@ namespace ExtenderApp.ECS.Abstract
 
         #endregion Query
 
+        /// <summary>判断实体句柄在当前世界中是否仍然存活。</summary>
+        public bool IsAlive(Entity entity) => CurrentWorld.IsAlive(entity);
+
         #region Relation
 
         /// <summary>
-        /// 按关系目标查询：返回指定关系类型下目标实体为 <paramref name="target" /> 的实体枚举器（类型位筛表 + 行内过滤）。
+        /// 按关系目标查询：返回指定关系类型下目标实体为 <paramref name="target" /> 的实体枚举器（按目标索引筛选）。
         /// </summary>
         /// <param name="relationType">关系类型。</param>
         /// <param name="target">目标实体。</param>
         /// <returns>按目标过滤后的实体枚举器。</returns>
         public RelationTargetEntityEnumerator GetEntitiesWithRelation(RelationType relationType, Entity target)
         {
-            _entityManager.RelationIndex.TryGetChildren(relationType.TypeIndex, target, out var children);
-            return new(children);
+            _entityManager.RelationIndex.TryGetChildren(target, out var children);
+            return new(children, relationType.TypeIndex);
         }
 
         /// <summary>
@@ -222,7 +225,7 @@ namespace ExtenderApp.ECS.Abstract
             => GetEntitiesWithRelation(RelationType.Create<T>(), target);
 
         /// <summary>
-        /// 尝试读取实体指定关系类型的目标实体。 目标实体可能已被销毁（悬挂），调用方应使用 <see cref="EntityManager.IsAlive" /> 校验。
+        /// 尝试读取实体指定关系类型的目标实体。 目标实体可能已被销毁（悬挂），调用方应使用 <see cref="IsAlive" /> 校验。
         /// </summary>
         /// <param name="entity">实体句柄。</param>
         /// <param name="relationType">关系类型。</param>
@@ -249,6 +252,15 @@ namespace ExtenderApp.ECS.Abstract
 
         #endregion Relation
 
+        private ParallelJobManager SubmissionManager
+        {
+            get
+            {
+                _parallelJobManager.CheckSubmission();
+                return _parallelJobManager;
+            }
+        }
+
         #region ParallelJob
 
         /// <summary>
@@ -256,14 +268,14 @@ namespace ExtenderApp.ECS.Abstract
         /// </summary>
         public void AddParallelSystem<TSystem>(Type? barrier = null)
             where TSystem : struct, IParallelSystem
-            => _parallelJobManager.AddWorkItem<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
+            => SubmissionManager.AddWorkItem<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 注册并行系统（带系统状态）。
         /// </summary>
         public void AddParallelSystem<TSystem>(in TSystem system, Type? barrier = null)
             where TSystem : struct, IParallelSystem
-            => _parallelJobManager.AddWorkItem<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
+            => SubmissionManager.AddWorkItem<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件（WithAll / WithAny / WithNone / WithRelation）注册并行系统。须在驱动 World 更新的同一线程上调用（与 <see
@@ -271,14 +283,14 @@ namespace ExtenderApp.ECS.Abstract
         /// </summary>
         public void AddParallelSystem<TSystem>(EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem
-            => _parallelJobManager.AddWorkItem<TSystem>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
+            => SubmissionManager.AddWorkItem<TSystem>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
 
         /// <summary>
         /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册并行系统（带系统状态）。须在驱动 World 更新的同一线程上调用。
         /// </summary>
         public void AddParallelSystem<TSystem>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
             where TSystem : struct, IParallelSystem
-            => _parallelJobManager.AddWorkItem<TSystem>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
+            => SubmissionManager.AddWorkItem<TSystem>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
 
         #region ParallelBarrier
 
@@ -315,7 +327,11 @@ namespace ExtenderApp.ECS.Abstract
         /// 等待句柄对应屏障上的并行作业全部完成（仅主线程调用；并行作业内禁止，否则死锁）。
         /// </summary>
         public void Complete(in BarrierHandle handle)
-            => handle.Manager.WaitUntilBarrierCompleted(handle.BarrierType);
+        {
+            if (!ReferenceEquals(handle.Manager, _parallelJobManager) || handle.BarrierType is null)
+                throw new ArgumentException("屏障句柄无效或来自其他世界。", nameof(handle));
+            SubmissionManager.WaitUntilBarrierCompleted(handle.BarrierType);
+        }
 
         #endregion ParallelBarrier
 
@@ -418,6 +434,10 @@ namespace ExtenderApp.ECS.Abstract
         /// </summary>
         public void AddComponent<T>(Entity entity, T component)
             => CurrentWorld.AddComponent(entity, component);
+
+        /// <summary>直接添加缺失组件或更新已有组件的值。</summary>
+        public EntityComponentOperation AddOrSetComponent<T>(Entity entity, T component)
+            => CurrentWorld.AddOrSetComponent(entity, component);
 
         /// <summary>
         /// 向实体添加组件。仅声明 DirectStructuralChanges 的系统可调用。
