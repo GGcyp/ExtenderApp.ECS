@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -16,7 +15,7 @@ namespace ExtenderApp.ECS.Entities
     /// - 协助维护实体与 Archetype 之间的关联并处理索引变更；
     /// - 尽量复用已回收的段以减少频繁分配带来的开销。
     /// </summary>
-    internal class EntityManager
+    internal partial class EntityManager
     {
         /// <summary>
         /// 默认的段容量。
@@ -48,7 +47,9 @@ namespace ExtenderApp.ECS.Entities
         /// </summary>
         private const int MaxCachedSegments = 8;
 
-        /// <summary>已回收编号段再次分配时的起始版本，防止旧实体句柄重新有效。</summary>
+        /// <summary>
+        /// 已回收编号段再次分配时的起始版本，防止旧实体句柄重新有效。
+        /// </summary>
         private readonly Dictionary<int, uint> _retiredVersions = new();
 
         /// <summary>
@@ -67,17 +68,11 @@ namespace ExtenderApp.ECS.Entities
         internal int OwnerThreadId { get; }
 
         /// <summary>
-        /// 按目标实体记录各来源与关系类型，供反向查询和销毁清理使用。
-        /// </summary>
-        internal RelationTargetIndex RelationIndex { get; }
-
-        /// <summary>
         /// 初始化新的 EntityManager 实例并添加首段。
         /// </summary>
         public EntityManager(int ownerThreadId)
         {
             OwnerThreadId = ownerThreadId;
-            RelationIndex = new();
 
             // 初始化首段
             var first = new EntitySegment(1, DefaultSegmentSize);
@@ -85,13 +80,128 @@ namespace ExtenderApp.ECS.Entities
             _segments.Add(first.StartIndex, first);
         }
 
-        /// <summary>取得指定编号范围的空闲段并恢复其版本。</summary>
+        /// <summary>
+        /// 取得指定编号范围的空闲段并恢复其版本。
+        /// </summary>
         private EntitySegment RentSegment(int startIndex)
         {
             var segment = _cachedSegments.TryPop(out var cached) ? cached : new(startIndex, DefaultSegmentSize);
             if (_retiredVersions.Remove(startIndex, out uint version) || segment.StartIndex != startIndex)
                 segment.Reset(startIndex, version);
             return segment;
+        }
+
+        /// <summary>
+        /// 获取存活实体的位置。没有组件和关系的实体可以没有原型。
+        /// </summary>
+        internal Archetype? GetLocation(Entity entity, out int index)
+        {
+            if (!TryGetArchetype(entity, out var archetype, out index))
+                throw new InvalidOperationException($"无法获取实体组件原型。 {entity}");
+            return archetype;
+        }
+
+        /// <summary>
+        /// 校验当前允许结构变更，且实体未在销毁，再返回其原型和行索引。
+        /// </summary>
+        internal Archetype? GetMutableLocation(World world, Entity entity, out int index)
+        {
+            world.ThrowIfStructuralChangeForbidden();
+            if (_destroyingEntities.Contains(entity))
+                throw new InvalidOperationException($"实体 {entity} 正在销毁，无法修改其结构。");
+            return GetLocation(entity, out index);
+        }
+
+        /// <summary>
+        /// 添加缺少的组件并返回有效的目标行。
+        /// </summary>
+        internal Archetype AddComponents(World world, Entity entity, ComponentMask additions, out int index)
+        {
+            var current = GetMutableLocation(world, entity, out index);
+            if (current is not null)
+            {
+                var mask = current.ComponentMask;
+                mask.SetComponents(additions);
+                additions = mask;
+            }
+            return Move(world, entity, current, ref index, additions, current?.RelationTypes ?? default)!;
+        }
+
+        /// <summary>
+        /// 回放组件写入，空载荷仅补齐组件，不覆盖已有值。
+        /// </summary>
+        internal void WriteComponent(World world, Entity entity, ComponentType type, ReadOnlySpan<byte> value)
+        {
+            var archetype = AddComponents(world, entity, new ComponentMask(type), out int index);
+            if (value.IsEmpty || type.IsEmptyComponent)
+                return;
+            if (!archetype.TryGetChunk(type, index, out var chunk, out int localIndex))
+                throw new InvalidOperationException($"找不到实体 {entity} 的组件列 {type}。");
+            chunk.CopiedUnsafe(localIndex, value, value.Length);
+        }
+
+        /// <summary>
+        /// 删除已有组件，保留其他组件及关系。
+        /// </summary>
+        internal void RemoveComponent(World world, Entity entity, ComponentType type)
+        {
+            var current = GetMutableLocation(world, entity, out int index);
+            if (current is null || !current.ComponentMask.On(type))
+                return;
+            var mask = current.ComponentMask;
+            mask.Remove(type);
+            Move(world, entity, current, ref index, mask, current.RelationTypes);
+        }
+
+        /// <summary>
+        /// 替换组件集合并保留原有关系。
+        /// </summary>
+        internal void ChangeMask(World world, Entity entity, in ComponentMask mask)
+        {
+            var current = GetMutableLocation(world, entity, out int index);
+            Move(world, entity, current, ref index, mask, current?.RelationTypes ?? default);
+        }
+
+        /// <summary>
+        /// 按组件和关系掩码迁移实体；保留共有数据，并修正被补位实体的行索引。
+        /// </summary>
+        /// <param name="world">提供目标原型的世界。</param>
+        /// <param name="entity">待迁移的实体。</param>
+        /// <param name="current">当前原型；尚无原型时为 null。</param>
+        /// <param name="index">迁移前后的行索引；无目标原型时更新为 -1。</param>
+        /// <param name="components">迁移后的组件掩码。</param>
+        /// <param name="relations">迁移后的关系掩码。</param>
+        /// <returns>迁移后的原型；实体不再有组件或关系时返回 null。</returns>
+        private Archetype? Move(World world, Entity entity, Archetype? current, ref int index,
+            in ComponentMask components, in RelationMask relations)
+        {
+            if (current is not null && current.ComponentMask == components && current.RelationTypes.Equals(relations))
+                return current;
+
+            var next = components.IsEmpty && relations.IsEmpty
+                ? null : world.AManager.GetOrCreateArchetype(components, relations);
+            if (ReferenceEquals(current, next))
+                return current;
+
+            int destination = next?.AddEntity(entity) ?? -1;
+            if (current is not null)
+            {
+                Entity swapped;
+                bool removed = next is null
+                    ? current.TryRemoveEntity(index, out swapped)
+                    : current.TryCopyToAndRemove(index, next, destination, out swapped);
+                if (!removed)
+                {
+                    next?.TryRemoveEntity(destination, out _);
+                    throw new InvalidOperationException($"实体 {entity} 的原型迁移失败。");
+                }
+                if (!swapped.IsEmpty && !TryChangedArchetypeIndex(swapped, index))
+                    throw new InvalidOperationException($"无法更新交换实体 {swapped} 的位置。");
+            }
+            if (!TryChangedArchetype(entity, next, destination))
+                throw new InvalidOperationException($"无法更新实体 {entity} 的原型。");
+            index = destination;
+            return next;
         }
 
         #region Create
@@ -366,7 +476,9 @@ namespace ExtenderApp.ECS.Entities
 
         #region Destroy
 
-        /// <summary>移除实体发出的关系并回收已完成销毁通知的实体。</summary>
+        /// <summary>
+        /// 移除实体发出的关系并回收已完成销毁通知的实体。
+        /// </summary>
         internal void Release(Entity entity)
         {
             if (entity.IsEmpty)
@@ -389,7 +501,7 @@ namespace ExtenderApp.ECS.Entities
                     if (archetype.TryGetRelationTarget(relationType, archetypeIndex, out var relationTarget) &&
                         !relationTarget.IsEmpty)
                     {
-                        RelationIndex.RemoveChild(relationType.TypeIndex, relationTarget, entity);
+                        RemoveIncomingRelation(relationType.TypeIndex, relationTarget, entity);
                     }
                 }
             }
@@ -592,6 +704,9 @@ namespace ExtenderApp.ECS.Entities
         {
             private readonly EntityManager _manager;
 
+            /// <summary>
+            /// 保存用于枚举存活实体的管理器。
+            /// </summary>
             internal AliveEntityEnumerable(EntityManager manager)
             {
                 _manager = manager;
@@ -626,6 +741,9 @@ namespace ExtenderApp.ECS.Entities
             /// </summary>
             private int _localIndex;
 
+            /// <summary>
+            /// 初始化枚举器，尚未定位到第一个存活实体。
+            /// </summary>
             internal AliveEntityEnumerator(EntityManager manager)
             {
                 _manager = manager;
@@ -640,6 +758,9 @@ namespace ExtenderApp.ECS.Entities
             /// </summary>
             public EntityInfo Current { get; private set; }
 
+            /// <summary>
+            /// 按非泛型枚举接口返回当前实体信息。
+            /// </summary>
             object IEnumerator.Current => Current;
 
             /// <summary>
@@ -700,6 +821,9 @@ namespace ExtenderApp.ECS.Entities
         [DebuggerDisplay("StartIndex={StartIndex}, AliveCount={AliveCount}")]
         private sealed class EntitySegment
         {
+            /// <summary>
+            /// 按段内索引保存各实体槽位的信息。
+            /// </summary>
             private readonly EntityInfo[] _entityInfos;
 
             /// <summary>
@@ -712,10 +836,14 @@ namespace ExtenderApp.ECS.Entities
             /// </summary>
             public int StartIndex { get; private set; }
 
-            /// <summary>该段下次启用时的起始版本，高于本轮所有已回收的句柄版本。</summary>
+            /// <summary>
+            /// 该段下次启用时的起始版本，高于本轮所有已回收的句柄版本。
+            /// </summary>
             internal uint NextVersion { get; private set; }
 
-            /// <summary>将已完全回收的段用于指定的实体编号范围。</summary>
+            /// <summary>
+            /// 将已完全回收的段用于指定的实体编号范围。
+            /// </summary>
             internal void Reset(int startIndex, uint version)
             {
                 StartIndex = startIndex;

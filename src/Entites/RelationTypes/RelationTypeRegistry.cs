@@ -1,10 +1,7 @@
-using ExtenderApp.ECS.Abstract;
-
 namespace ExtenderApp.ECS.Entities
 {
     /// <summary>
-    /// 关系类型注册表。
-    /// 负责为关系类型分配唯一索引并维护索引到类型缓存的映射。
+    /// 关系类型注册表。 负责为关系类型分配唯一索引并维护索引到类型缓存的映射。
     /// </summary>
     internal static class RelationTypeRegistry
     {
@@ -18,7 +15,7 @@ namespace ExtenderApp.ECS.Entities
         private static List<RelationTypeCache> relationTypes = new(CurrentMaxRelationTypes);
 
         /// <summary>
-        /// 获取或创建关系类型 <typeparamref name="T"/> 对应的 <see cref="RelationType"/>。
+        /// 获取或创建关系类型 <typeparamref name="T" /> 对应的 <see cref="RelationType" />。
         /// </summary>
         public static RelationType RegisterRelationType<T>() where T : struct => new(RelationTypeCache<T>.Instance);
 
@@ -42,6 +39,9 @@ namespace ExtenderApp.ECS.Entities
             public abstract ushort Index { get; }
             public abstract string Name { get; }
             public abstract Type RelationDataType { get; }
+
+            // 由主线程登记和读取；null 表示未登记策略。
+            internal RelationTargetDestroyPolicy? DestroyPolicy { get; set; }
         }
 
         /// <summary>
@@ -69,8 +69,7 @@ namespace ExtenderApp.ECS.Entities
 
             public RelationTypeCache()
             {
-                // 索引从 1 开始分配（0 保留给 Empty），与 ComponentRegistry 语义对齐；
-                // RelationMask 为 64 位位图，位 0..63 可用，因此真实类型最多 63 个（索引 1..63）。
+                // 索引从 1 开始分配（0 保留给 Empty），与 ComponentRegistry 语义对齐； RelationMask 为 64 位位图，位 0..63 可用，因此真实类型最多 63 个（索引 1..63）。
                 lock (RegisterLock)
                 {
                     if (relationTypes.Count >= CurrentMaxRelationTypes - 1)

@@ -43,6 +43,23 @@ namespace ExtenderApp.ECS.Entities
         public static RelationType Create<T>() where T : struct => RegisterRelationType<T>();
 
         /// <summary>
+        /// 取得关系类型并登记所有 World 共用的目标销毁策略。
+        /// </summary>
+        public static RelationType Create<T>(RelationTargetDestroyPolicy policy) where T : struct
+        {
+            if (!Enum.IsDefined(policy))
+                throw new ArgumentOutOfRangeException(nameof(policy), "未知的关系销毁策略。");
+            var relation = Create<T>();
+            relation._cache.DestroyPolicy = policy;
+            return relation;
+        }
+
+        /// <summary>
+        /// 读取已登记的全局目标销毁策略；未登记时返回 null。
+        /// </summary>
+        public RelationTargetDestroyPolicy? DestroyPolicy => _cache?.DestroyPolicy;
+
+        /// <summary>
         /// 程序集内按索引还原关系类型。
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

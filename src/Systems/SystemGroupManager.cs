@@ -36,6 +36,7 @@ namespace ExtenderApp.ECS.Systems
         /// 最近一次成功完成的固定步长累计时间（秒）。
         /// </summary>
         private double fixedTime;
+        private double _fixedAccumulator;
 
         /// <summary>
         /// 已成功完成的固定步长更新数量。
@@ -129,6 +130,7 @@ namespace ExtenderApp.ECS.Systems
         public void OnCreate(World world)
         {
             _world = world;
+            _fixedAccumulator = 0;
             SystemGroupCreateContext createContext = new(world);
             _defaultFrameGroup.OnCreate(ref createContext);
             _presentationFrameGroup.OnCreate(ref createContext);
@@ -198,6 +200,28 @@ namespace ExtenderApp.ECS.Systems
         {
             SystemGroupUpdateContext context = new(deltaTime, time, frameIndex, fixedTime, fixedTick, alpha);
             RunPresentation(ref context);
+        }
+
+        /// <summary>按固定步推进并执行一次呈现；自定义组仍由呈现阶段调度。</summary>
+        public void OnTick(float deltaTime)
+        {
+            var world = _world!;
+            var options = world.Options;
+            double step = options.FixedDeltaTime;
+            _fixedAccumulator += deltaTime;
+            double budget = options.MaxFixedStepsPerTick * step;
+            if (_fixedAccumulator >= budget + step)
+                _fixedAccumulator = budget + _fixedAccumulator % step;
+
+            for (int i = 0; i < options.MaxFixedStepsPerTick && _fixedAccumulator >= step; i++)
+            {
+                OnFixedUpdate(options.FixedDeltaTime);
+                _fixedAccumulator -= step;
+                if (world.IsDisposed)
+                    return;
+            }
+
+            OnUpdatePresentation(deltaTime, (float)(_fixedAccumulator / step));
         }
 
         private void RunPresentation(ref SystemGroupUpdateContext context)

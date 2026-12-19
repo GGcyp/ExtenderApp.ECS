@@ -236,22 +236,32 @@ namespace ExtenderApp.ECS
 
         #region Destroy
 
-        /// <summary>判断实体句柄在当前世界中是否仍然有效。</summary>
+        /// <summary>
+        /// 判断实体句柄在当前世界中是否仍然有效。
+        /// </summary>
         public bool IsAlive(Entity entity) => !IsDisposed && EManager.IsAlive(entity);
 
-        /// <summary>按关系策略销毁实体。未配置策略的关系默认解除。</summary>
+        /// <summary>
+        /// 按关系策略销毁实体。未配置策略的关系默认解除。
+        /// </summary>
         public void DestroyEntity(Entity entity) => DestroyEntity(entity, false);
 
-        /// <summary>按关系策略销毁实体。cascade 为 true 时，未配置策略的关系也级联销毁。</summary>
+        /// <summary>
+        /// 按关系策略销毁实体。cascade 为 true 时，未配置策略的关系也级联销毁。
+        /// </summary>
         public void DestroyEntity(Entity entity, bool cascade)
-            => Structure.Destroy(new ReadOnlySpan<Entity>(in entity), cascade);
+            => EManager.Destroy(this, new ReadOnlySpan<Entity>(in entity), cascade);
 
-        /// <summary>按关系策略批量销毁实体。</summary>
+        /// <summary>
+        /// 按关系策略批量销毁实体。
+        /// </summary>
         public void DestroyEntity(ReadOnlySpan<Entity> entities) => DestroyEntity(entities, false);
 
-        /// <summary>按关系策略批量销毁实体。显式注册的策略优先于 cascade。</summary>
+        /// <summary>
+        /// 按关系策略批量销毁实体。显式注册的策略优先于 cascade。
+        /// </summary>
         public void DestroyEntity(ReadOnlySpan<Entity> entities, bool cascade)
-            => Structure.Destroy(entities, cascade);
+            => EManager.Destroy(this, entities, cascade);
 
         #endregion Destroy
 

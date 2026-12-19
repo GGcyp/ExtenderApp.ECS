@@ -137,15 +137,15 @@ public sealed class WorldRelationTests
     public void TryGetRelationTarget_DeadTarget_IsAliveFalse()
     {
         using var world = new World();
-        world.RegisterRelation<TestChildOf>(RelationTargetDestroyPolicy.KeepDangling);
+        world.RegisterRelation<PolicyChild0>(RelationTargetDestroyPolicy.KeepDangling);
         var child = world.CreateEntity();
         var parent = world.CreateEntity();
 
-        world.AddRelation<TestChildOf>(child, parent);
+        world.AddRelation<PolicyChild0>(child, parent);
         world.DestroyEntity(parent);
 
         // 悬挂目标：行内值保留，调用方以 IsAlive 惰性校验
-        Assert.True(world.TryGetRelationTarget<TestChildOf>(child, out var target));
+        Assert.True(world.TryGetRelationTarget<PolicyChild0>(child, out var target));
         Assert.Equal(parent, target);
         Assert.False(world.EManager.IsAlive(target));
     }
@@ -346,22 +346,258 @@ public sealed class WorldRelationTests
     public void GetEntitiesWithRelation_DeadTarget_StillReturnsStaleEntities()
     {
         using var world = new World();
-        world.RegisterRelation<TestChildOf>(RelationTargetDestroyPolicy.KeepDangling);
+        world.RegisterRelation<PolicyChild1>(RelationTargetDestroyPolicy.KeepDangling);
         var parent = world.CreateEntity();
         var child = world.CreateEntity();
-        world.AddRelation<TestChildOf>(child, parent);
+        world.AddRelation<PolicyChild1>(child, parent);
 
         world.DestroyEntity(parent);
 
         // 悬挂语义固化：行内目标值不清除，按目标查询仍会返回指向已销毁目标的实体，
         // 调用方应对结果逐个 IsAlive 校验（与 TryGetRelationTarget 的惰性语义一致）。
         var found = new List<Entity>();
-        foreach (var entity in world.GetEntitiesWithRelation<TestChildOf>(parent))
+        foreach (var entity in world.GetEntitiesWithRelation<PolicyChild1>(parent))
             found.Add(entity);
 
         Assert.Single(found);
         Assert.Equal(child, found[0]);
         Assert.False(world.EManager.IsAlive(parent));
+    }
+
+    [Fact]
+    public void GetEntitiesWithRelationMask_FiltersTheSameTarget()
+    {
+        using var world = new World();
+        var target = world.CreateEntity();
+        var otherTarget = world.CreateEntity();
+        var both = world.CreateEntity();
+        var childOnly = world.CreateEntity();
+        var ownerOnly = world.CreateEntity();
+        var elsewhere = world.CreateEntity();
+
+        world.AddRelation<TestChildOf>(both, target);
+        world.AddRelation<TestOwnedBy>(both, target);
+        world.AddRelation<TestChildOf>(childOnly, target);
+        world.AddRelation<TestOwnedBy>(childOnly, otherTarget);
+        world.AddRelation<TestOwnedBy>(ownerOnly, target);
+        world.AddRelation<TestChildOf>(elsewhere, otherTarget);
+
+        RelationMask mask = default;
+        mask.Add<TestChildOf>();
+        mask.Add<TestOwnedBy>();
+        var found = new List<Entity>();
+        foreach (var source in world.GetEntitiesWithAllRelations(mask, target))
+            found.Add(source);
+
+        Assert.Equal(both, Assert.Single(found));
+        Assert.False(world.GetEntitiesWithAllRelations(RelationMask.Empty, target).MoveNext());
+    }
+
+    [Fact]
+    public void GetIncomingRelations_ReturnsAllTypesForEachSource()
+    {
+        using var world = new World();
+        var target = world.CreateEntity();
+        var other = world.CreateEntity();
+        var first = world.CreateEntity();
+        var second = world.CreateEntity();
+        world.AddRelation<TestChildOf>(first, target);
+        world.AddRelation<TestOwnedBy>(first, target);
+        world.AddRelation<TestChildOf>(second, target);
+        world.AddRelation<TestOwnedBy>(second, other);
+
+        int count = 0;
+        foreach (var (source, relations) in world.GetIncomingRelations(target))
+        {
+            Assert.True(source == first || source == second);
+            Assert.True(relations.On<TestChildOf>());
+            Assert.Equal(source == first, relations.On<TestOwnedBy>());
+            count++;
+        }
+        Assert.Equal(2, count);
+        Assert.False(world.GetIncomingRelations(first).MoveNext());
+    }
+
+    [Fact]
+    public void IncomingRelations_UnorderedInsertAndMiddleRemovalPreserveTargetRanges()
+    {
+        using var world = new World();
+        var target = world.CreateEntity();
+        var other = world.CreateEntity();
+        var first = world.CreateEntity();
+        var middle = world.CreateEntity();
+        var last = world.CreateEntity();
+
+        world.AddRelation<TestOwnedBy>(last, other);
+        world.AddRelation<TestChildOf>(middle, target);
+        world.AddRelation<TestChildOf>(last, target);
+        world.AddRelation<TestChildOf>(first, target);
+        world.AddRelation<TestOwnedBy>(middle, target);
+
+        world.RemoveRelation<TestChildOf>(middle);
+        Assert.True(world.TryGetRelations(middle, target, out var mask));
+        Assert.True(mask.On<TestOwnedBy>());
+        Assert.False(mask.On<TestChildOf>());
+        world.RemoveRelation<TestOwnedBy>(middle);
+        Assert.False(world.TryGetRelations(middle, target, out _));
+
+        var items = world.GetChildren(target);
+        Assert.True(items.MoveNext());
+        Assert.Equal(first, items.Current);
+        Assert.True(items.MoveNext());
+        Assert.Equal(last, items.Current);
+        Assert.False(items.MoveNext());
+        Assert.True(world.TryGetRelations(last, other, out _));
+    }
+
+    [Fact]
+    public void TryGetRelations_ReadsOnlyTheRequestedDirectionAndTracksRemoval()
+    {
+        using var world = new World();
+        var source = world.CreateEntity();
+        var target = world.CreateEntity();
+        world.AddRelation<TestChildOf>(source, target);
+        world.AddRelation<TestOwnedBy>(source, target);
+
+        Assert.True(world.TryGetRelations(source, target, out var forward));
+        Assert.True(forward.On<TestChildOf>());
+        Assert.True(forward.On<TestOwnedBy>());
+        Assert.False(world.TryGetRelations(target, source, out var reverse));
+        Assert.True(reverse.IsEmpty);
+
+        world.RemoveRelation<TestChildOf>(source);
+        Assert.True(world.TryGetRelations(source, target, out var remaining));
+        Assert.False(remaining.On<TestChildOf>());
+        Assert.True(remaining.On<TestOwnedBy>());
+        world.RemoveRelation<TestOwnedBy>(source);
+        Assert.False(world.TryGetRelations(source, target, out var empty));
+        Assert.True(empty.IsEmpty);
+    }
+
+    [Fact]
+    public void ReverseRelationQuery_KeepsReusedTargetIdsAndVersionsSeparate()
+    {
+        using var world = new World();
+        var oldTarget = world.CreateEntity();
+        var oldSource = world.CreateEntity();
+        var newSource = world.CreateEntity();
+        world.RegisterRelation<RetainedRelation>(RelationTargetDestroyPolicy.KeepDangling);
+        world.AddRelation<RetainedRelation>(oldSource, oldTarget);
+
+        world.DestroyEntity(oldTarget);
+        var newTarget = world.CreateEntity();
+        Assert.Equal(oldTarget.Id, newTarget.Id);
+        Assert.NotEqual(oldTarget.Version, newTarget.Version);
+        world.AddRelation<TestChildOf>(newSource, newTarget);
+        world.AddRelation<TestOwnedBy>(newSource, newTarget);
+        world.RemoveRelation<TestChildOf>(newSource);
+
+        var oldItems = world.GetIncomingRelations(oldTarget);
+        Assert.True(oldItems.MoveNext());
+        Assert.Equal(oldSource, oldItems.Current.Source);
+        Assert.True(oldItems.Current.Relations.On<RetainedRelation>());
+        Assert.False(oldItems.MoveNext());
+
+        var newItems = world.GetIncomingRelations(newTarget);
+        Assert.True(newItems.MoveNext());
+        Assert.Equal(newSource, newItems.Current.Source);
+        Assert.True(newItems.Current.Relations.On<TestOwnedBy>());
+        Assert.False(newItems.Current.Relations.On<TestChildOf>());
+        Assert.False(newItems.MoveNext());
+        Assert.False(world.TryGetRelations(newSource, oldTarget, out _));
+        Assert.False(world.TryGetRelations(oldSource, newTarget, out _));
+    }
+
+    private struct RetainedRelation;
+
+    [Fact]
+    public void DestroyPolicy_IsSharedAcrossWorldsAndReadableFromRelationType()
+    {
+        using var first = new World();
+        using var second = new World();
+        var relation = RelationType.Create<SharedDestroyRelation>(RelationTargetDestroyPolicy.CascadeDestroy);
+
+        Assert.Equal(RelationTargetDestroyPolicy.CascadeDestroy, relation.DestroyPolicy);
+        var firstTarget = first.CreateEntity();
+        var firstSource = first.CreateEntityWithRelation<SharedDestroyRelation>(firstTarget);
+        var secondTarget = second.CreateEntity();
+        var secondSource = second.CreateEntityWithRelation<SharedDestroyRelation>(secondTarget);
+
+        first.DestroyEntity(firstTarget);
+        second.DestroyEntity(secondTarget);
+
+        Assert.False(first.EManager.IsAlive(firstSource));
+        Assert.False(second.EManager.IsAlive(secondSource));
+    }
+
+    private struct SharedDestroyRelation;
+
+    private struct PolicyChild0;
+    private struct PolicyChild1;
+    private struct PolicyChild2;
+    private struct PolicyOwner2;
+    private struct PolicyChild3;
+    private struct PolicyOwner3;
+    private struct PolicyChild4;
+
+    [Fact]
+    public void RegisteredPoliciesOverrideCascadeFallbackAndCanBeReplaced()
+    {
+        using var world = new World();
+        world.RegisterRelation<PolicyChild2>(RelationTargetDestroyPolicy.CascadeDestroy);
+        world.RegisterRelation<PolicyChild2>(RelationTargetDestroyPolicy.RemoveRelation);
+        world.RegisterRelation<PolicyOwner2>(RelationTargetDestroyPolicy.KeepDangling);
+        var target = world.CreateEntity();
+        var source = world.CreateEntity();
+        world.AddRelation<PolicyChild2>(source, target);
+        world.AddRelation<PolicyOwner2>(source, target);
+
+        world.DestroyEntity(target, cascade: true);
+
+        Assert.True(world.EManager.IsAlive(source));
+        Assert.False(world.TryGetRelationTarget<PolicyChild2>(source, out _));
+        Assert.True(world.TryGetRelationTarget<PolicyOwner2>(source, out var dangling));
+        Assert.Equal(target, dangling);
+    }
+
+    [Fact]
+    public void RegisteredCascadeTakesPrecedenceOverKeepOnTheSameEdge()
+    {
+        using var world = new World();
+        world.RegisterRelation<PolicyChild3>(RelationTargetDestroyPolicy.CascadeDestroy);
+        world.RegisterRelation<PolicyOwner3>(RelationTargetDestroyPolicy.KeepDangling);
+        var target = world.CreateEntity();
+        var source = world.CreateEntity();
+        world.AddRelation<PolicyChild3>(source, target);
+        world.AddRelation<PolicyOwner3>(source, target);
+
+        world.DestroyEntity(target, cascade: false);
+
+        Assert.False(world.EManager.IsAlive(source));
+    }
+
+    [Fact]
+    public void DestroyEntity_DetachesEveryIncomingEdgeWithoutSkipping()
+    {
+        using var world = new World();
+        world.RegisterRelation<PolicyChild4>(RelationTargetDestroyPolicy.RemoveRelation);
+        var target = world.CreateEntity();
+        var first = world.CreateEntity();
+        var second = world.CreateEntity();
+        var third = world.CreateEntity();
+        world.AddRelation<PolicyChild4>(first, target);
+        world.AddRelation<PolicyChild4>(second, target);
+        world.AddRelation<PolicyChild4>(third, target);
+
+        world.DestroyEntity(target);
+
+        Assert.True(world.EManager.IsAlive(first));
+        Assert.True(world.EManager.IsAlive(second));
+        Assert.True(world.EManager.IsAlive(third));
+        Assert.False(world.TryGetRelationTarget<PolicyChild4>(first, out _));
+        Assert.False(world.TryGetRelationTarget<PolicyChild4>(second, out _));
+        Assert.False(world.TryGetRelationTarget<PolicyChild4>(third, out _));
+        Assert.False(world.GetChildren(target).MoveNext());
     }
 
     [Fact]

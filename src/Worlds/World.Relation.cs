@@ -5,14 +5,18 @@ using ExtenderApp.ECS.Queries;
 namespace ExtenderApp.ECS
 {
     /// <summary>
-    /// World 的关系相关 API 的局部实现。 关系目标以行内列存储，Add/Remove 关系仅在关系类型位变化时触发 Archetype 迁移；
-    /// 同表内不同实体可以持有不同的关系目标。
+    /// World 的关系相关 API 的局部实现。 关系目标以行内列存储，Add/Remove 关系仅在关系类型位变化时触发 Archetype 迁移； 同表内不同实体可以持有不同的关系目标。
     /// </summary>
     public partial class World
     {
-        /// <summary>为当前世界配置指定关系的目标销毁策略，适用于此后销毁的目标。</summary>
+        /// <summary>
+        /// 登记所有 World 共用的关系销毁策略，适用于此后销毁的目标。
+        /// </summary>
         public void RegisterRelation<T>(RelationTargetDestroyPolicy onTargetDestroyed) where T : struct
-            => Structure.RegisterRelation(RelationType.Create<T>(), onTargetDestroyed);
+        {
+            ThrowIfStructuralChangeForbidden();
+            RelationType.Create<T>(onTargetDestroyed);
+        }
 
         /// <summary>
         /// 向实体添加或覆盖关系目标（当前 Archetype 已含该关系类型时原地改写，零迁移）。
@@ -91,8 +95,7 @@ namespace ExtenderApp.ECS
         public RelationTargetEntityEnumerator GetEntitiesWithRelation(RelationType relationType, Entity target)
         {
             ThrowIfNotMainThread();
-            EManager.RelationIndex.TryGetChildren(target, out var children);
-            return new(children, relationType.TypeIndex);
+            return EManager.GetEntitiesWithRelation(relationType, target);
         }
 
         /// <summary>
@@ -105,6 +108,33 @@ namespace ExtenderApp.ECS
             => GetEntitiesWithRelation(RelationType.Create<T>(), target);
 
         /// <summary>
+        /// 枚举指向指定目标的来源及它们之间的关系；遍历期间不得修改结构。
+        /// </summary>
+        public IncomingRelationEnumerator GetIncomingRelations(Entity target)
+        {
+            ThrowIfNotMainThread();
+            return EManager.GetIncomingRelations(target);
+        }
+
+        /// <summary>
+        /// 直接读取从来源指向目标的全部关系；没有关系时返回 false 和空掩码。
+        /// </summary>
+        public bool TryGetRelations(Entity source, Entity target, out RelationMask relations)
+        {
+            ThrowIfNotMainThread();
+            return EManager.TryGetRelations(source, target, out relations);
+        }
+
+        /// <summary>
+        /// 返回对同一目标同时命中全部指定关系的来源实体；空掩码不返回结果。
+        /// </summary>
+        public RelationTargetEntityEnumerator GetEntitiesWithAllRelations(RelationMask relations, Entity target)
+        {
+            ThrowIfNotMainThread();
+            return EManager.GetEntitiesWithAllRelations(relations, target);
+        }
+
+        /// <summary>
         /// 创建实体并设置指向存活实体的关系。
         /// </summary>
         /// <typeparam name="T">关系类型的结构体类型。</typeparam>
@@ -112,20 +142,17 @@ namespace ExtenderApp.ECS
         /// <returns>新创建的实体句柄。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Entity CreateEntityWithRelation<T>(Entity target) where T : struct
-            => Structure.CreateWithRelation(RelationType.Create<T>(), target);
+            => EManager.CreateWithRelation(this, RelationType.Create<T>(), target);
 
         /// <summary>
-        /// 返回所有「任一关系类型的目标实体等于 <paramref name="entity" />」的存活实体（子实体）的零堆结构体枚举器。
-        /// 显式保留的悬挂关系也会被枚举。
-        /// 遍历期间不可执行结构变更。
+        /// 返回所有「任一关系类型的目标实体等于 <paramref name="entity" />」的存活实体（子实体）的零堆结构体枚举器。 显式保留的悬挂关系也会被枚举。 遍历期间不可执行结构变更。
         /// </summary>
         /// <param name="entity">目标实体。</param>
         /// <returns>子实体枚举器。</returns>
         public ChildrenEntityEnumerator GetChildren(Entity entity)
         {
             ThrowIfNotMainThread();
-            EManager.RelationIndex.TryGetChildren(entity, out var children);
-            return new(children);
+            return EManager.GetChildren(entity);
         }
     }
 }

@@ -70,7 +70,7 @@ namespace ExtenderApp.ECS.Commands
                     {
                         var type = ComponentType.GetCommandType(Read<ushort>(ref data));
                         if (Resolve(ref entity))
-                            _world.Structure.RemoveComponent(entity, type);
+                            _world.EManager.RemoveComponent(_world, entity, type);
                         break;
                     }
                     case EntityCommandType.AddComponent:
@@ -80,14 +80,14 @@ namespace ExtenderApp.ECS.Commands
                         var value = data[..head.DataLength];
                         data = data[head.DataLength..];
                         if (Resolve(ref entity))
-                            _world.Structure.WriteComponent(entity, type, value);
+                            _world.EManager.WriteComponent(_world, entity, type, value);
                         break;
                     }
                     case EntityCommandType.ModifyComponent:
                     {
                         var mask = Read<ComponentMask>(ref data);
                         if (Resolve(ref entity))
-                            _world.Structure.ChangeMask(entity, mask);
+                            _world.EManager.ChangeMask(_world, entity, mask);
                         break;
                     }
                     case EntityCommandType.AddRelation:
@@ -95,14 +95,14 @@ namespace ExtenderApp.ECS.Commands
                         var type = RelationType.GetCommandType(Read<ushort>(ref data));
                         var target = Read<Entity>(ref data);
                         if (Resolve(ref entity) && Resolve(ref target))
-                            _world.Structure.SetRelation(entity, type, target);
+                            _world.EManager.SetRelation(_world, entity, type, target);
                         break;
                     }
                     case EntityCommandType.RemoveRelation:
                     {
                         var type = RelationType.GetCommandType(Read<ushort>(ref data));
                         if (Resolve(ref entity))
-                            _world.Structure.RemoveRelation(entity, type);
+                            _world.EManager.RemoveRelation(_world, entity, type);
                         break;
                     }
                     case EntityCommandType.DestroyEntitiesForQuery:

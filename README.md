@@ -198,19 +198,19 @@ world.UnregisterDestroyListener<Position, PositionDestroyListener>(listener); //
 
 ## 性能基准
 
-基准项目位于 `bench/`。使用 BenchmarkDotNet 在 Release 配置运行组件访问、查询、50 组件原型遍历、结构迁移、实体创建、关系操作和系统更新基准：
+使用 Release 直接运行 Bench。默认用 10,000 个实体，不交互、不预热，每个用例只测一次：
 
-```powershell
-dotnet run --project bench/Bench.csproj -c Release -- --bdn --filter "*Benchmarks*"
-```
+~~~powershell
+dotnet run --project bench/Bench.csproj -c Release
+~~~
 
-快速检查指定场景：所选方法的每个参数组合不预热、只实测一遍：
+可在 -- 后用 --entities 指定实体数、用 --filter 筛选用例（两者可独立使用）：
 
-```powershell
-dotnet run --project bench/Bench.csproj -c Release -- --bdn --once --filter "*FiftyComponentBenchmarks.QueryOneColumnReadWrite*"
-```
+~~~powershell
+dotnet run --project bench/Bench.csproj -c Release -- --entities 25000 --filter "*RelationOperationBenchmarks*"
+~~~
 
-结果（均值、误差范围与 GC 分配）写入仓库根目录的 `BenchmarkDotNet.Artifacts/results/`。`--once` 适合快速检查，不适合据此判断性能差异；发布性能结论前，建议在固定硬件、固定 .NET Runtime 下使用默认短基准或更长运行时间，并单独补测并行调度、命令缓冲回放和大规模实体场景。
+基准覆盖实体创建与销毁、组件访问和查询、结构迁移、关系操作、命令回放与系统更新。原始报告写入 BenchmarkDotNet.Artifacts/results/；上一轮实测见 [基准记录](bench/RESULTS.md)。单次冷启动适合快速检查，不宜用来判断小幅性能差异。
 
 ---
 

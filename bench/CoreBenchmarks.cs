@@ -23,11 +23,8 @@ internal struct Velocity
 /// 常见组件访问与查询路径。数据初始化在基准计时以外完成。
 /// </summary>
 [MemoryDiagnoser]
-public class CoreBenchmarks
+public class CoreBenchmarks : BenchmarkParameters
 {
-    [Params(1_000, 10_000)]
-    public int EntityCount { get; set; }
-
     private World _componentWorld = null!;
     private Entity[] _positionEntities = null!;
     private EntityQuery<Position> _positionQuery;
@@ -150,11 +147,8 @@ internal struct FiftyComponentRelation
 /// 测量 50 列 Archetype 的单列/八列遍历及关系迁移成本。
 /// </summary>
 [MemoryDiagnoser]
-public class FiftyComponentBenchmarks
+public class FiftyComponentBenchmarks : BenchmarkParameters
 {
-    [Params(1_000, 10_000)]
-    public int EntityCount { get; set; }
-
     private World _world = null!;
     private Entity[] _entities = null!;
     private Entity _target;
@@ -239,11 +233,8 @@ public class FiftyComponentBenchmarks
 /// 对比逐个与批量创建空实体；World 构造和释放均计入完整创建场景。
 /// </summary>
 [MemoryDiagnoser]
-public class EntityCreationBenchmarks
+public class EntityCreationBenchmarks : BenchmarkParameters
 {
-    [Params(1_000, 10_000)]
-    public int EntityCount { get; set; }
-
     [Benchmark]
     public int CreateIndividually()
     {
@@ -267,16 +258,16 @@ internal struct BenchRelation
 {
 }
 
+internal struct BenchSecondaryRelation { }
+
 /// <summary>
 /// 关系目标读写与按目标枚举。每个基准的状态在迭代开始前恢复。
 /// </summary>
 [MemoryDiagnoser]
-public class RelationOperationBenchmarks
+public class RelationOperationBenchmarks : BenchmarkParameters
 {
-    [Params(1_000, 10_000)]
-    public int EntityCount { get; set; }
-
     private World _mutationWorld = null!;
+    private Entity _mutationTarget;
     private Entity[] _mutationEntities = null!;
     private World _queryWorld = null!;
     private Entity[] _queryEntities = null!;
@@ -297,10 +288,13 @@ public class RelationOperationBenchmarks
             _mutationEntities[i] = _mutationWorld.CreateEntity(new Position { X = i });
             _queryEntities[i] = _queryWorld.CreateEntity(new Position { X = i });
         }
+        _mutationTarget = _mutationWorld.CreateEntity();
         _target = _queryWorld.CreateEntity();
         _otherTarget = _queryWorld.CreateEntity();
         for (int i = 0; i < EntityCount; i++)
             _queryWorld.AddRelation(_queryEntities[i], _relationType, _target);
+        for (int i = 0; i < EntityCount; i += 2)
+            _queryWorld.AddRelation<BenchSecondaryRelation>(_queryEntities[i], _target);
     }
 
     [GlobalCleanup]
@@ -314,7 +308,7 @@ public class RelationOperationBenchmarks
     public int AddRemoveRoundTrip()
     {
         for (int i = 0; i < EntityCount; i++)
-            _mutationWorld.AddRelation(_mutationEntities[i], _relationType, _target);
+            _mutationWorld.AddRelation(_mutationEntities[i], _relationType, _mutationTarget);
         for (int i = 0; i < EntityCount; i++)
             _mutationWorld.RemoveRelation(_mutationEntities[i], _relationType);
         return EntityCount;
@@ -346,6 +340,45 @@ public class RelationOperationBenchmarks
     {
         int count = 0;
         foreach (var entity in _queryWorld.GetEntitiesWithRelation(_relationType, _otherTarget))
+            count++;
+        return count;
+    }
+
+    [Benchmark]
+    public int TryGetRelationsLoop()
+    {
+        int found = 0;
+        foreach (var entity in _queryEntities)
+            if (_queryWorld.TryGetRelations(entity, _target, out var relations))
+                found += relations.RelationCount;
+        return found;
+    }
+
+    [Benchmark]
+    public int QueryIncomingRelations()
+    {
+        int found = 0;
+        foreach (var (_, relations) in _queryWorld.GetIncomingRelations(_target))
+            found += relations.RelationCount;
+        return found;
+    }
+
+    [Benchmark]
+    public int QueryAllRelations()
+    {
+        RelationMask mask = new(_relationType);
+        mask.Add<BenchSecondaryRelation>();
+        int count = 0;
+        foreach (var _ in _queryWorld.GetEntitiesWithAllRelations(mask, _target))
+            count++;
+        return count;
+    }
+
+    [Benchmark]
+    public int QueryChildren()
+    {
+        int count = 0;
+        foreach (var _ in _queryWorld.GetChildren(_target))
             count++;
         return count;
     }
@@ -392,13 +425,10 @@ internal struct IncrementSerialSystem : ISystem
 /// 每次调用批量驱动 64 帧，比较主线程遍历与两种并行提交策略。
 /// </summary>
 [MemoryDiagnoser]
-public class SystemUpdateBenchmarks
+public class SystemUpdateBenchmarks : BenchmarkParameters
 {
     private const int FramesPerInvocation = 64;
     private const float DeltaTime = 1f / 60f;
-
-    [Params(1_000, 10_000)]
-    public int EntityCount { get; set; }
 
     private World _serialWorld = null!;
     private World _safeParallelWorld = null!;

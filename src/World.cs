@@ -15,8 +15,6 @@ namespace ExtenderApp.ECS
 
         internal EntityManager EManager { get; }
 
-        /// <summary>当前世界的实体结构修改入口。</summary>
-        internal EntityStructuralChanger Structure { get; }
         internal EntityDestroyListenerManager DestroyListenerManager { get; }
         internal ArchetypeManager AManager { get; }
         internal StructureVersionManager SVManager { get; }
@@ -74,7 +72,6 @@ namespace ExtenderApp.ECS
             OwnerThreadId = Environment.CurrentManagedThreadId;
             DestroyListenerManager = new();
             EManager = new(OwnerThreadId);
-            Structure = new(this);
             SVManager = new();
 
             ArchetypeRepository = new();
@@ -101,7 +98,7 @@ namespace ExtenderApp.ECS
             ThrowIfDisposed();
             if (ParallelJobManager.IsExecuting || PJManager.OutstandingJobs != 0 || PJManager.HasTimedOut)
                 throw new InvalidOperationException("并行作业尚未安全结束，禁止回放命令缓冲。");
-            if (Structure.IsDestroying)
+            if (EManager.IsDestroying)
                 throw new InvalidOperationException("禁止在实体销毁期间回放命令缓冲。");
 
             bool previous = _directStructuralChangeAllowed;
@@ -155,7 +152,7 @@ namespace ExtenderApp.ECS
         {
             ThrowIfNotMainThread();
             ThrowIfDisposed();
-            if (_updateInProgress || ParallelJobManager.IsExecuting || Structure.IsDestroying || CommandReader.IsPlaying)
+            if (_updateInProgress || ParallelJobManager.IsExecuting || EManager.IsDestroying || CommandReader.IsPlaying)
                 throw new InvalidOperationException("系统更新、作业执行、实体销毁或命令回放期间禁止恢复世界。");
             if (PJManager.HasTimedOut)
             {
@@ -172,7 +169,7 @@ namespace ExtenderApp.ECS
         {
             if (ParallelJobManager.IsExecuting)
                 throw new InvalidOperationException("不能在并行作业内释放世界。");
-            if (Structure.IsDestroying || CommandReader.IsPlaying)
+            if (EManager.IsDestroying || CommandReader.IsPlaying)
                 throw new InvalidOperationException("实体销毁或命令回放期间不能释放世界。");
             try
             {

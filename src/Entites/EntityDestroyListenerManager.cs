@@ -62,8 +62,8 @@ namespace ExtenderApp.ECS.Entities
             _snapshot = null;
         }
 
-        /// <summary>通知本次销毁命中的全部监听器，并保留各回调抛出的异常。</summary>
-        internal void NotifyDestroyed(Archetype archetype, int archetypeIndex, ref List<Exception>? errors)
+        /// <summary>通知所有相关监听器，只记录首个异常。</summary>
+        internal void NotifyDestroyed(Archetype archetype, int archetypeIndex, ref Exception? firstError)
         {
             if (_listenedMask.IsEmpty || archetype.ComponentMask.None(_listenedMask))
                 return;
@@ -85,7 +85,7 @@ namespace ExtenderApp.ECS.Entities
                 }
                 catch (Exception ex)
                 {
-                    (errors ??= new()).Add(ex);
+                    firstError ??= ex;
                 }
             }
         }

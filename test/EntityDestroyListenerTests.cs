@@ -234,6 +234,55 @@ public sealed class EntityDestroyListenerTests
     }
 
     /// <summary>记录收到的 TestPosition 组件值的监听器。</summary>
+    [Fact]
+    public void Destroy_WhenListenersThrow_CompletesBatchAndReportsFirstError()
+    {
+        using var world = new World();
+        var listener = new ThrowingPositionListener();
+        world.RegisterDestroyListener<TestPosition, ThrowingPositionListener>(listener);
+        var first = world.CreateEntity(new TestPosition { X = 1 });
+        var second = world.CreateEntity(new TestPosition { X = 2 });
+        var batch = new[] { first, second };
+
+        var error = Assert.Throws<InvalidOperationException>(() => world.DestroyEntity(batch.AsSpan()));
+
+        Assert.Equal("first", error.Message);
+        Assert.Equal(2, listener.Count);
+        Assert.False(world.EManager.IsAlive(first));
+        Assert.False(world.EManager.IsAlive(second));
+    }
+
+    [Fact]
+    public void Callback_NestedCascade_LeavesOuterCascadeQueuedUntilParentReturns()
+    {
+        using var world = new World();
+        var log = new List<string>();
+        var outer = world.CreateEntity(new TestPosition { X = 1 });
+        var outerChild = world.CreateEntity(new TestPosition { X = 2 });
+        var inner = world.CreateEntity(new TestPosition { X = 3 });
+        var innerChild = world.CreateEntity(new TestPosition { X = 4 });
+        world.AddRelation<TestChildOf>(outerChild, outer);
+        world.AddRelation<TestChildOf>(innerChild, inner);
+        world.RegisterDestroyListener<TestPosition, DestroyOtherListener>(
+            new DestroyOtherListener(world, inner, log, cascade: true));
+
+        world.DestroyEntity(outer, cascade: true);
+
+        Assert.Equal(new[] { "D:1", "D:3", "D:4", "D:2" }, log);
+        Assert.Equal(0, world.GetEntityCount());
+    }
+
+    private sealed class ThrowingPositionListener : IEntityDestroyListener<TestPosition>
+    {
+        public int Count { get; private set; }
+
+        public void OnEntityDestroyed(TestPosition component)
+        {
+            Count++;
+            throw new InvalidOperationException(component.X == 1 ? "first" : "second");
+        }
+    }
+
     private sealed class PositionListener : IEntityDestroyListener<TestPosition>
     {
         public readonly List<TestPosition> Received = new();
@@ -291,11 +340,13 @@ public sealed class EntityDestroyListenerTests
         private readonly Entity _target;
         private readonly List<string> _log;
         private bool _triggered;
+        private readonly bool _cascade;
 
-        public DestroyOtherListener(World world, Entity target, List<string> log)
+        public DestroyOtherListener(World world, Entity target, List<string> log, bool cascade = false)
         {
             _world = world;
             _target = target;
+            _cascade = cascade;
             _log = log;
         }
 
@@ -305,7 +356,7 @@ public sealed class EntityDestroyListenerTests
             if (!_triggered)
             {
                 _triggered = true;
-                _world.DestroyEntity(_target);
+                _world.DestroyEntity(_target, _cascade);
             }
         }
     }

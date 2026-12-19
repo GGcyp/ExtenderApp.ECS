@@ -74,10 +74,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 初始化 <see cref="Archetype" /> 的新实例。
         /// </summary>
-        /// <param name="providers"> 按列排列的块提供器数组（组件列在前，关系目标列在后）。 </param>
-        /// <param name="componentTypes"> 当前 Archetype 对应的组件掩码。 </param>
-        /// <param name="relationTypes"> 当前 Archetype 对应的关系掩码。 </param>
-        /// <param name="structureVersionManager"> 结构版本管理器。 </param>
+        /// <param name="providers">按列排列的块提供器数组（组件列在前，关系目标列在后）。</param>
+        /// <param name="componentTypes">当前 Archetype 对应的组件掩码。</param>
+        /// <param name="relationTypes">当前 Archetype 对应的关系掩码。</param>
+        /// <param name="structureVersionManager">结构版本管理器。</param>
         internal Archetype(ArchetypeChunkProvider[] providers, ComponentMask componentTypes, RelationMask relationTypes, StructureVersionManager structureVersionManager)
         {
             _svManager = structureVersionManager;
@@ -87,7 +87,9 @@ namespace ExtenderApp.ECS
             _relationColumnStart = componentTypes.ComponentCount;
         }
 
-        /// <summary>判断原型是否属于指定世界。</summary>
+        /// <summary>
+        /// 判断原型是否属于指定世界。
+        /// </summary>
         internal bool BelongsTo(World world) => ReferenceEquals(_svManager, world.SVManager);
 
         #region Relation
@@ -95,10 +97,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 读取指定实体行上某关系类型的目标实体。 目标值以行内列存储，同表内不同实体的目标互不影响。
         /// </summary>
-        /// <param name="relationType"> 关系类型。 </param>
-        /// <param name="globalIndex"> 实体在 Archetype 内的全局索引。 </param>
-        /// <param name="target"> 输出目标实体。 </param>
-        /// <returns> 关系类型存在且读取成功返回 true；否则返回 false。 </returns>
+        /// <param name="relationType">关系类型。</param>
+        /// <param name="globalIndex">实体在 Archetype 内的全局索引。</param>
+        /// <param name="target">输出目标实体。</param>
+        /// <returns>关系类型存在且读取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetRelationTarget(RelationType relationType, int globalIndex, out Entity target)
         {
@@ -118,10 +120,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 写入指定实体行上某关系类型的目标实体（原地改写，零迁移）。
         /// </summary>
-        /// <param name="relationType"> 关系类型。 </param>
-        /// <param name="globalIndex"> 实体在 Archetype 内的全局索引。 </param>
-        /// <param name="target"> 目标实体。 </param>
-        /// <returns> 关系类型存在且写入成功返回 true；否则返回 false。 </returns>
+        /// <param name="relationType">关系类型。</param>
+        /// <param name="globalIndex">实体在 Archetype 内的全局索引。</param>
+        /// <param name="target">目标实体。</param>
+        /// <returns>关系类型存在且写入成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TrySetRelationTarget(RelationType relationType, int globalIndex, Entity target)
         {
@@ -188,8 +190,8 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 向当前 Archetype 添加实体，并返回分配到的全局索引。
         /// </summary>
-        /// <param name="entity"> 要添加的实体。 </param>
-        /// <returns> 返回添加后的在当前原型内的全局索引。 </returns>
+        /// <param name="entity">要添加的实体。</param>
+        /// <returns>返回添加后的在当前原型内的全局索引。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal int AddEntity(Entity entity)
         {
@@ -201,7 +203,7 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 批量向当前 Archetype 添加实体。
         /// </summary>
-        /// <param name="entities"> 要添加的实体集合。 </param>
+        /// <param name="entities">要添加的实体集合。</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void AddEntityRange(Span<Entity> entities, Span<int> globalIndexSpan)
         {
@@ -216,9 +218,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试移除指定全局索引处的实体。
         /// </summary>
-        /// <param name="globalIndex"> 要移除的实体全局索引。 </param>
-        /// <param name="changedEntity"> 若触发尾部交换，返回被移动的实体；否则为 <see cref="Entity.Empty" />。 </param>
-        /// <returns> 移除成功返回 true；否则返回 false。 </returns>
+        /// <param name="globalIndex">要移除的实体全局索引。</param>
+        /// <param name="changedEntity">若触发尾部交换，返回被移动的实体；否则为 <see cref="Entity.Empty" />。</param>
+        /// <returns>移除成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryRemoveEntity(int globalIndex, out Entity changedEntity)
         {
@@ -236,11 +238,11 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 批量尝试移除指定全局索引集合中的实体。
         /// </summary>
-        /// <param name="globalIndices"> 要移除的实体全局索引集合。 </param>
-        /// <param name="removedHandles"> 输出被移除实体的组件句柄集合。 </param>
-        /// <param name="changedEntities"> 若发生尾部交换，输出被移动实体集合。 </param>
-        /// <param name="changedHandles"> 若发生尾部交换，输出被移动实体的组件句柄集合。 </param>
-        /// <returns> 全部移除成功返回 true；否则返回 false。 </returns>
+        /// <param name="globalIndices">要移除的实体全局索引集合。</param>
+        /// <param name="removedHandles">输出被移除实体的组件句柄集合。</param>
+        /// <param name="changedEntities">若发生尾部交换，输出被移动实体集合。</param>
+        /// <param name="changedHandles">若发生尾部交换，输出被移动实体的组件句柄集合。</param>
+        /// <returns>全部移除成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryRemoveEntityRange(Span<int> globalIndices, Span<ComponentHandle?> removedHandles, Span<Entity> changedEntities, Span<ComponentHandle?> changedHandles)
         {
@@ -258,10 +260,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 批量尝试移除指定全局索引集合中的实体。
         /// </summary>
-        /// <param name="globalIndices"> 要移除的实体全局索引集合。 </param>
-        /// <param name="changedEntities"> 若发生尾部交换，输出被移动实体集合。 </param>
-        /// <param name="changedHandles"> 若发生尾部交换，输出被移动实体的组件句柄集合。 </param>
-        /// <returns> 全部移除成功返回 true；否则返回 false。 </returns>
+        /// <param name="globalIndices">要移除的实体全局索引集合。</param>
+        /// <param name="changedEntities">若发生尾部交换，输出被移动实体集合。</param>
+        /// <param name="changedHandles">若发生尾部交换，输出被移动实体的组件句柄集合。</param>
+        /// <returns>全部移除成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryRemoveEntityRange(Span<int> globalIndices, Span<Entity> changedEntities, Span<ComponentHandle?> changedHandles)
         {
@@ -283,11 +285,11 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试获取指定组件类型和实体全局索引对应的块和局部索引。
         /// </summary>
-        /// <param name="type"> 指定组件类型。 </param>
-        /// <param name="globalIndex"> 指定全局索引。 </param>
-        /// <param name="chunk"> 指定块。 </param>
-        /// <param name="localIndex"> 指定本地索引。 </param>
-        /// <returns> 如果成功返回true，否则返回false </returns>
+        /// <param name="type">指定组件类型。</param>
+        /// <param name="globalIndex">指定全局索引。</param>
+        /// <param name="chunk">指定块。</param>
+        /// <param name="localIndex">指定本地索引。</param>
+        /// <returns>如果成功返回true，否则返回false</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetChunk(ComponentType type, int globalIndex, [NotNullWhen(true)] out ArchetypeChunk chunk, out int localIndex)
         {
@@ -302,11 +304,11 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试获取指定组件列索引和实体全局索引对应的块和局部索引。
         /// </summary>
-        /// <param name="cloumn"> 指定列索引。 </param>
-        /// <param name="globalIndex"> 指定全局索引。 </param>
-        /// <param name="chunk"> 指定块。 </param>
-        /// <param name="localIndex"> 指定本地索引。 </param>
-        /// <returns> 如果成功返回true，否则返回false </returns>
+        /// <param name="cloumn">指定列索引。</param>
+        /// <param name="globalIndex">指定全局索引。</param>
+        /// <param name="chunk">指定块。</param>
+        /// <param name="localIndex">指定本地索引。</param>
+        /// <returns>如果成功返回true，否则返回false</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetChunk(int cloumn, int globalIndex, [NotNullWhen(true)] out ArchetypeChunk chunk, out int localIndex)
             => _chunkManager.TryFindChunkForGlobalIndex(cloumn, globalIndex, out chunk, out localIndex);
@@ -314,10 +316,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试按列索引获取指定组件列的块列表。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="cloumn"> 组件列索引。 </param>
-        /// <param name="chunks"> 输出对应类型的块列表。 </param>
-        /// <returns> 获取成功返回 true；否则返回 false。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="cloumn">组件列索引。</param>
+        /// <param name="chunks">输出对应类型的块列表。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetChunkList<T>(int cloumn, [NotNullWhen(true)] out ArchetypeChunkList<T> chunks)
         {
@@ -345,10 +347,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试按列索引获取头块（强类型版本）。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="index"> 组件列索引。 </param>
-        /// <param name="component"> 输出头块。 </param>
-        /// <returns> 获取成功返回 true；否则返回 false。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="index">组件列索引。</param>
+        /// <param name="component">输出头块。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetHeadChunk<T>(int index, [NotNullWhen(true)] out ArchetypeChunk<T> component)
         {
@@ -364,9 +366,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试按列索引获取头块。
         /// </summary>
-        /// <param name="index"> 组件列索引。 </param>
-        /// <param name="component"> 输出头块。 </param>
-        /// <returns> 获取成功返回 true；否则返回 false。 </returns>
+        /// <param name="index">组件列索引。</param>
+        /// <param name="component">输出头块。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetHeadChunk(int index, [NotNullWhen(true)] out ArchetypeChunk component)
         {
@@ -381,9 +383,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试按组件类型获取头块。
         /// </summary>
-        /// <param name="componentType"> 组件类型描述。 </param>
-        /// <param name="component"> 输出头块。 </param>
-        /// <returns> 获取成功返回 true；否则返回 false。 </returns>
+        /// <param name="componentType">组件类型描述。</param>
+        /// <param name="component">输出头块。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetHeadChunk(ComponentType componentType, [NotNullWhen(true)] out ArchetypeChunk component)
         {
@@ -401,10 +403,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试按组件类型获取头块（强类型版本）。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="componentType"> 组件类型描述。 </param>
-        /// <param name="component"> 输出头块。 </param>
-        /// <returns> 获取成功返回 true；否则返回 false。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="componentType">组件类型描述。</param>
+        /// <param name="component">输出头块。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetHeadChunk<T>(ComponentType componentType, [NotNullWhen(true)] out ArchetypeChunk<T> component)
         {
@@ -414,9 +416,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试按泛型组件类型获取头块。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="component"> 输出头块。 </param>
-        /// <returns> 获取成功返回 true；否则返回 false。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="component">输出头块。</param>
+        /// <returns>获取成功返回 true；否则返回 false。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal bool TryGetHeadChunk<T>([NotNullWhen(true)] out ArchetypeChunk<T> component)
         {
@@ -430,9 +432,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 设置指定实体索引处的组件值；若失败则抛出异常。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="globalIndex"> 实体全局索引。 </param>
-        /// <param name="component"> 组件值。 </param>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="globalIndex">实体全局索引。</param>
+        /// <param name="component">组件值。</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void SetComponent<T>(int globalIndex, T component)
         {
@@ -443,10 +445,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试设置指定实体索引处的组件值。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="globalIndex"> 实体全局索引。 </param>
-        /// <param name="component"> 组件值。 </param>
-        /// <returns> 设置成功返回 true；否则返回 false。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="globalIndex">实体全局索引。</param>
+        /// <param name="component">组件值。</param>
+        /// <returns>设置成功返回 true；否则返回 false。</returns>
         internal bool TrySetComponent<T>(int globalIndex, T component)
         {
             if (!componentMask.TryGetEncodedPosition(ComponentType.Create<T>(), out int columnIndex) ||
@@ -466,9 +468,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 获取指定实体索引处的组件值；若失败则抛出异常。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="globalIndex"> 实体全局索引。 </param>
-        /// <returns> 组件值。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="globalIndex">实体全局索引。</param>
+        /// <returns>组件值。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal T GetComponent<T>(int globalIndex)
         {
@@ -481,10 +483,10 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 尝试读取指定实体索引处的组件值。
         /// </summary>
-        /// <typeparam name="T"> 组件类型。 </typeparam>
-        /// <param name="globalIndex"> 实体全局索引。 </param>
-        /// <param name="component"> 输出组件值。 </param>
-        /// <returns> 读取成功返回 true；否则返回 false。 </returns>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="globalIndex">实体全局索引。</param>
+        /// <param name="component">输出组件值。</param>
+        /// <returns>读取成功返回 true；否则返回 false。</returns>
         internal bool TryGetComponent<T>(int globalIndex, out T component)
         {
             component = default!;
@@ -504,9 +506,9 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 将指定实体从当前 Archetype 复制到目标 Archetype 后，再从当前 Archetype 移除。
         /// </summary>
-        /// <param name="globalIndex"> 当前 Archetype 中的实体全局索引。 </param>
-        /// <param name="newArchetype"> 目标 Archetype。 </param>
-        /// <param name="newGlobalIndex"> 目标 Archetype 中的实体全局索引。 </param>
+        /// <param name="globalIndex">当前 Archetype 中的实体全局索引。</param>
+        /// <param name="newArchetype">目标 Archetype。</param>
+        /// <param name="newGlobalIndex">目标 Archetype 中的实体全局索引。</param>
         /// <param name="changedEntity">
         /// 尾部交换时被挪到原迁移行（ <paramref name="globalIndex" />）的实体；无交换则为 <see cref="Entity.Empty" />。含「仅实体表段 swap」与 <see cref="TryRemoveEntity" /> 两种来源。
         /// </param>
@@ -554,13 +556,13 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 执行复制核心逻辑：先计算列索引映射，再逐列复制组件数据。
         /// </summary>
-        /// <param name="globalIndex"> 当前 Archetype 中的实体全局索引。 </param>
-        /// <param name="newArchetype"> 目标 Archetype。 </param>
-        /// <param name="newGlobalIndex"> 目标 Archetype 中的实体全局索引。 </param>
-        /// <param name="oldIndexSpan"> 当前 Archetype 的列索引缓存。 </param>
-        /// <param name="newIndexSpan"> 目标 Archetype 的列索引缓存。 </param>
-        /// <param name="changedEntity"> 实体表段移除时因 swap 被移动的实体；无则为 Empty。 </param>
-        /// <returns> 复制成功返回 true；否则返回 false。 </returns>
+        /// <param name="globalIndex">当前 Archetype 中的实体全局索引。</param>
+        /// <param name="newArchetype">目标 Archetype。</param>
+        /// <param name="newGlobalIndex">目标 Archetype 中的实体全局索引。</param>
+        /// <param name="oldIndexSpan">当前 Archetype 的列索引缓存。</param>
+        /// <param name="newIndexSpan">目标 Archetype 的列索引缓存。</param>
+        /// <param name="changedEntity">实体表段移除时因 swap 被移动的实体；无则为 Empty。</param>
+        /// <returns>复制成功返回 true；否则返回 false。</returns>
         private bool TryCopyToAndRemove(int globalIndex, Archetype newArchetype, int newGlobalIndex, scoped Span<int> oldIndexSpan, scoped Span<int> newIndexSpan, out Entity changedEntity)
         {
             changedEntity = Entity.Empty;
@@ -645,8 +647,8 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 判断两个原型是否包含相同的组件类型和关系类型。
         /// </summary>
-        /// <param name="other"> 要比较的 Archetype。 </param>
-        /// <returns> 等价返回 true；否则返回 false。 </returns>
+        /// <param name="other">要比较的 Archetype。</param>
+        /// <returns>等价返回 true；否则返回 false。</returns>
         public bool Equals(Archetype? other)
         {
             if (ReferenceEquals(this, other)) return true;
@@ -657,20 +659,20 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 判断当前对象是否与指定对象相等。
         /// </summary>
-        /// <param name="obj"> 要比较的对象。 </param>
-        /// <returns> 相等返回 true；否则返回 false。 </returns>
+        /// <param name="obj">要比较的对象。</param>
+        /// <returns>相等返回 true；否则返回 false。</returns>
         public override bool Equals(object? obj) => Equals(obj as Archetype);
 
         /// <summary>
         /// 获取当前 Archetype 的哈希码。
         /// </summary>
-        /// <returns> 哈希码值。 </returns>
+        /// <returns>哈希码值。</returns>
         public override int GetHashCode() => HashCode.Combine(componentMask, relationMask);
 
         /// <summary>
         /// 返回当前 Archetype 的可读字符串。
         /// </summary>
-        /// <returns> 字符串表示。 </returns>
+        /// <returns>字符串表示。</returns>
         public override string ToString() => $"Archetype(EntityCount = {EntityCount}, RelationMask = {relationMask}, ComponentMask = {componentMask})";
 
         /// <summary>
@@ -686,7 +688,7 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 将 Archetype 隐式转换为其组件掩码。
         /// </summary>
-        /// <param name="archetype"> 源 Archetype。 </param>
+        /// <param name="archetype">源 Archetype。</param>
         public static implicit operator ComponentMask(Archetype archetype) => archetype.componentMask;
 
         #endregion Object Overrides & Equality

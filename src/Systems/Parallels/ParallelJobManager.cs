@@ -2,10 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
-using System.Threading;
 using System.Threading.Channels;
-using System.Threading.Tasks;
-using ExtenderApp.ECS;
 
 namespace ExtenderApp.ECS.Systems
 {
@@ -17,7 +14,9 @@ namespace ExtenderApp.ECS.Systems
         [ThreadStatic]
         private static bool _executing;
 
-        /// <summary>当前线程是否正在执行并行作业，包括主线程协助执行的作业。</summary>
+        /// <summary>
+        /// 当前线程是否正在执行并行作业，包括主线程协助执行的作业。
+        /// </summary>
         internal static bool IsExecuting => _executing;
 
         /// <summary>
@@ -95,17 +94,23 @@ namespace ExtenderApp.ECS.Systems
 
         private int _outstandingJobs;
 
-        /// <summary>等待超时后暂停调度，直到世界完成恢复。</summary>
+        /// <summary>
+        /// 等待超时后暂停调度，直到世界完成恢复。
+        /// </summary>
         internal bool HasTimedOut { get; private set; }
 
-        /// <summary>在所有在途作业结束后恢复作业调度。</summary>
+        /// <summary>
+        /// 在所有在途作业结束后恢复作业调度。
+        /// </summary>
         internal void RecoverAfterTimeout()
         {
             WaitUntilJobsCompleted();
             HasTimedOut = false;
         }
 
-        /// <summary>拒绝非世界线程、嵌套作业及超时后的提交。</summary>
+        /// <summary>
+        /// 拒绝非世界线程、嵌套作业及超时后的提交。
+        /// </summary>
         internal void CheckSubmission()
         {
             ThrowIfDisposed();
@@ -167,6 +172,9 @@ namespace ExtenderApp.ECS.Systems
                 CreateNewWorker();
         }
 
+        /// <summary>
+        /// 启动一个仅供当前 World 使用的后台作业，并保留其任务供销毁时等待。
+        /// </summary>
         private void CreateNewWorker()
         {
             var workerTask = Task.Factory.StartNew(
@@ -178,6 +186,9 @@ namespace ExtenderApp.ECS.Systems
             _workerTasks!.Add(workerTask);
         }
 
+        /// <summary>
+        /// 独立模式的 worker 循环，从当前 World 的通道取作业，取消或关闭通道时退出。
+        /// </summary>
         private async Task WorkerLoop()
         {
             var reader = _workItemChannel!.Reader;
@@ -285,6 +296,10 @@ namespace ExtenderApp.ECS.Systems
                 ExceptionDispatchInfo.Capture(ex).Throw();
         }
 
+        /// <summary>
+        /// 提交一个不挂到指定屏障的作业，由全局等待流程收尾。
+        /// </summary>
+        /// <param name="workItem">待执行的作业。</param>
         public void AddWorkItem(ParallelJobWorkItem workItem)
             => AddWorkItem(workItem, null);
 
@@ -332,8 +347,7 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 取一件本管理器提交的作业供主线程协助执行：本地模式读本地通道，共享模式读全局池通道；
-        /// 取到其它管理器提交的作业时放回队尾。连续放回达到 <paramref name="requeueCount"/> 上限时停止协助（防自旋）。
+        /// 取一件本管理器提交的作业供主线程协助执行：本地模式读本地通道，共享模式读全局池通道； 取到其它管理器提交的作业时放回队尾。连续放回达到 <paramref name="requeueCount" /> 上限时停止协助（防自旋）。
         /// </summary>
         private bool TryStealWork([MaybeNullWhen(false)] out ParallelJobWorkItem task, ref int requeueCount)
         {
@@ -383,7 +397,8 @@ namespace ExtenderApp.ECS.Systems
             if (!_workersEnabled)
                 return;
 
-            var sw = Stopwatch.StartNew();
+            // 每次等待只记录局部时间戳，不创建或共享计时器对象。
+            long startTimestamp = Stopwatch.GetTimestamp();
 
             while (Volatile.Read(ref _outstandingJobs) != 0)
             {
@@ -397,7 +412,7 @@ namespace ExtenderApp.ECS.Systems
                 int waitMs = 250;
                 if (_jobTimeoutMs > 0)
                 {
-                    int elapsed = (int)sw.ElapsedMilliseconds;
+                    int elapsed = (int)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
                     if (elapsed >= _jobTimeoutMs)
                     {
                         HasTimedOut = true;
@@ -433,8 +448,7 @@ namespace ExtenderApp.ECS.Systems
                 int requeueCount = 0;
                 while (TryStealWork(out var task, ref requeueCount))
                 {
-                    // 其他屏障的作业放回队尾：兑现「等待本屏障不会执行其他屏障的作业」的承诺，避免主线程被无关屏障的慢作业卡住；
-                    // 连续放回达到上限则停止协助，防止通道仅剩该作业时反复取放自旋。
+                    // 其他屏障的作业放回队尾：兑现「等待本屏障不会执行其他屏障的作业」的承诺，避免主线程被无关屏障的慢作业卡住； 连续放回达到上限则停止协助，防止通道仅剩该作业时反复取放自旋。
                     if (!ReferenceEquals(task.BarrierState, state))
                     {
                         RequeueWorkItem(task);
