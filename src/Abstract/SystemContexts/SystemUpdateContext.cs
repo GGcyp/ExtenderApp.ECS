@@ -431,10 +431,13 @@ namespace ExtenderApp.ECS.Abstract
             => CurrentWorld.DestroyEntity(entities, cascade);
 
         /// <summary>
-        /// 覆盖指定实体的组件值（原地写入，不触发结构变化）。仅声明 DirectStructuralChanges 的系统可调用。
+        /// 原地写入已有的组件，不改变实体结构。
         /// </summary>
+        /// <typeparam name="T">组件类型。</typeparam>
+        /// <param name="entity">要写入组件的实体。</param>
+        /// <param name="component">要写入的组件值。</param>
         public void SetComponent<T>(Entity entity, T component)
-            => CurrentWorld.SetComponent(entity, component);
+            => GetEntityComponentOperation(entity).SetComponent(component);
 
         /// <summary>
         /// 向实体添加组件，已存在时覆盖其值。仅声明 DirectStructuralChanges 的系统可调用。
@@ -513,6 +516,62 @@ namespace ExtenderApp.ECS.Abstract
             => CurrentWorld.GetEntityCount();
 
         #endregion DirectStructuralChanges
+
+        #region EntityComponentAccess
+
+        /// <summary>
+        /// 取得实体组件操作结构体；使用它读写时仍须在 World 所属线程。
+        /// </summary>
+        /// <param name="entity">要访问组件的实体。</param>
+        /// <returns>绑定到指定实体的组件操作。</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public EntityComponentOperation GetEntityComponentOperation(Entity entity)
+            => CurrentWorld.GetEntityComponentOperation(entity);
+
+        /// <summary>
+        /// 判断实体是否挂有指定组件，不读取组件值。
+        /// </summary>
+        /// <typeparam name="T">要判断的组件类型。</typeparam>
+        /// <param name="entity">要检查的实体。</param>
+        /// <returns>实体有效且挂有该组件时返回 true。</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool HasComponent<T>(Entity entity)
+            => GetEntityComponentOperation(entity).HasComponent<T>();
+
+        /// <summary>
+        /// 尝试读取指定实体的组件值。
+        /// </summary>
+        /// <typeparam name="T">要读取的组件类型。</typeparam>
+        /// <param name="entity">要读取组件的实体。</param>
+        /// <param name="component">读取成功时为组件值，否则为默认值。</param>
+        /// <returns>读到组件值时返回 true，否则返回 false。</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool TryGetComponent<T>(Entity entity, out T component)
+            => GetEntityComponentOperation(entity).TryGetComponent(out component);
+
+        /// <summary>
+        /// 读取指定实体的组件值；实体无效或组件不可读时抛出异常。
+        /// </summary>
+        /// <typeparam name="T">要读取的组件类型。</typeparam>
+        /// <param name="entity">要读取组件的实体。</param>
+        /// <returns>指定实体的组件值。</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public T GetComponent<T>(Entity entity)
+            => GetEntityComponentOperation(entity).GetComponent<T>();
+
+        /// <summary>
+        /// 原地写入已有组件，不添加缺失的组件。
+        /// </summary>
+        /// <typeparam name="T">要写入的组件类型。</typeparam>
+        /// <param name="entity">要写入组件的实体。</param>
+        /// <param name="component">要写入的组件值。</param>
+        /// <returns>写入成功时返回 true，否则返回 false。</returns>
+        /// <remarks>不自动等待并行作业；写入前须保证没有并行访问同一数据。</remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool TrySetComponent<T>(Entity entity, T component)
+            => GetEntityComponentOperation(entity).TrySetComponent(component);
+
+        #endregion EntityComponentAccess
 
         #region EntityComponentLookup
 

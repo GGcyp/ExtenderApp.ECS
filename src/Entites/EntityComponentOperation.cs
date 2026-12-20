@@ -18,6 +18,46 @@ namespace ExtenderApp.ECS.Entities
         }
 
         /// <summary>
+        /// 判断实体是否挂有指定组件，空标签也能检查。
+        /// </summary>
+        /// <typeparam name="T">要判断的组件类型。</typeparam>
+        /// <returns>实体有效且挂有该组件时返回 true。</returns>
+        public bool HasComponent<T>()
+        {
+            _world.ThrowIfNotMainThread();
+            return _world.EManager.TryGetArchetype(_entity, out var archetype, out _) &&
+                   archetype is not null && archetype.ComponentMask.On(ComponentType.Create<T>());
+        }
+
+        /// <summary>
+        /// 尝试读取当前实体的组件值。
+        /// </summary>
+        /// <typeparam name="T">要读取的组件类型。</typeparam>
+        /// <param name="component">读取成功时为组件值，否则为默认值。</param>
+        /// <returns>读到组件值时返回 true，否则返回 false。</returns>
+        public bool TryGetComponent<T>(out T component)
+        {
+            _world.ThrowIfNotMainThread();
+            component = default!;
+            return _world.EManager.TryGetArchetype(_entity, out var archetype, out int index) &&
+                   archetype is not null && archetype.TryGetComponent(index, out component);
+        }
+
+        /// <summary>
+        /// 在 World 所属线程原地更新已有组件。
+        /// </summary>
+        /// <typeparam name="T">要写入的组件类型。</typeparam>
+        /// <param name="component">要写入的组件值。</param>
+        /// <returns>写入成功时返回 true，否则返回 false。</returns>
+        /// <remarks>不自动等待并行作业；写入前须保证没有并行访问同一数据。</remarks>
+        public bool TrySetComponent<T>(T component)
+        {
+            _world.ThrowIfNotMainThread();
+            return _world.EManager.TryGetArchetype(_entity, out var archetype, out int index) &&
+                   archetype is not null && archetype.TrySetComponent(index, component);
+        }
+
+        /// <summary>
         /// 更新已有组件，实体或组件不存在时抛出异常。
         /// </summary>
         public EntityComponentOperation SetComponent<T>(T component)
