@@ -11,6 +11,40 @@ namespace ECSTest;
 /// </summary>
 public sealed class WorldRelationTests
 {
+
+    /// <summary>
+    /// 验证反向存在查询区分关系类型和目标，并反映关系迁移与删除。
+    /// </summary>
+    [Fact]
+    public void HasIncomingRelation_TracksMatchingTypeAndTarget()
+    {
+        using var world = new World();
+        var source = world.CreateEntity();
+        var target = world.CreateEntity();
+        var other = world.CreateEntity();
+        var context = new SystemUpdateContext(world.WCManager, world.EQManager, world.CommandBuffer,
+            world.PJManager, world.EManager, world, 0f, 0d, 0UL);
+
+        Assert.False(world.HasIncomingRelation<TestChildOf>(target));
+        Assert.False(world.HasIncomingRelation(RelationType.Empty, target));
+        Assert.False(world.HasIncomingRelation<TestChildOf>(default));
+        world.AddRelation<TestOwnedBy>(source, target);
+        Assert.False(world.HasIncomingRelation<TestChildOf>(target));
+
+        world.AddRelation<TestChildOf>(source, target);
+        Assert.True(world.HasIncomingRelation<TestChildOf>(target));
+        Assert.True(context.HasIncomingRelation<TestChildOf>(target));
+        Assert.True(context.HasIncomingRelation(RelationType.Create<TestOwnedBy>(), target));
+        Assert.False(world.HasIncomingRelation<TestChildOf>(other));
+
+        world.AddRelation<TestChildOf>(source, other);
+        Assert.False(world.HasIncomingRelation<TestChildOf>(target));
+        Assert.True(world.HasIncomingRelation<TestOwnedBy>(target));
+        Assert.True(context.HasIncomingRelation<TestChildOf>(other));
+
+        world.RemoveRelation<TestChildOf>(source);
+        Assert.False(context.HasIncomingRelation<TestChildOf>(other));
+    }
     [Fact]
     public void AddRelation_RoundTripsTarget()
     {

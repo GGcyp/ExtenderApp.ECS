@@ -212,6 +212,24 @@ namespace ExtenderApp.ECS.Abstract
         public RelationTargetEntityEnumerator GetEntitiesWithRelation<T>(Entity target) where T : struct
             => GetEntitiesWithRelation(RelationType.Create<T>(), target);
 
+        /// <summary>
+        /// 判断当前世界是否有指定类型的关系指向目标实体，不返回来源实体。
+        /// </summary>
+        /// <param name="relationType">要检查的关系类型。</param>
+        /// <param name="target">关系指向的完整目标实体。</param>
+        /// <returns>至少有一条匹配关系时返回 true，否则返回 false。</returns>
+        public bool HasIncomingRelation(RelationType relationType, Entity target)
+            => _entityManager.HasIncomingRelation(relationType, target);
+
+        /// <summary>
+        /// 按泛型关系类型判断是否有实体指向指定目标。
+        /// </summary>
+        /// <typeparam name="T">关系类型对应的结构体。</typeparam>
+        /// <param name="target">关系指向的完整目标实体。</param>
+        /// <returns>至少有一条匹配关系时返回 true，否则返回 false。</returns>
+        public bool HasIncomingRelation<T>(Entity target) where T : struct
+            => HasIncomingRelation(RelationType.Create<T>(), target);
+
         /// <summary>枚举指向指定目标的来源及它们之间的关系；遍历期间不得修改结构。</summary>
         public IncomingRelationEnumerator GetIncomingRelations(Entity target)
         {

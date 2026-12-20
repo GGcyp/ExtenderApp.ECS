@@ -248,6 +248,30 @@ namespace ExtenderApp.ECS.Entities
             => new(GetIncoming(target, resumeOnChange: true), type.TypeIndex);
 
         /// <summary>
+        /// 在现有反向关系索引中判断是否有指定类型的关系指向目标。
+        /// </summary>
+        /// <param name="type">要检查的关系类型。</param>
+        /// <param name="target">要检查的完整目标实体。</param>
+        /// <returns>至少有一条匹配关系时返回 true，否则返回 false。</returns>
+        internal bool HasIncomingRelation(RelationType type, Entity target)
+        {
+            if (type.IsEmpty || target.IsEmpty)
+                return false;
+
+            ulong bit = 1UL << type.TypeIndex;
+            for (int i = FindBoundary(target.Id, afterMatches: false); i < _incoming.Count; i++)
+            {
+                var entry = _incoming[i];
+                if (entry.Target.Id != target.Id)
+                    break;
+                if (entry.Target == target && (entry.Types & bit) != 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// 查询指向同一目标且满足全部指定关系的实体。
         /// </summary>
         internal RelationTargetEntityEnumerator GetEntitiesWithAllRelations(RelationMask relations, Entity target)
