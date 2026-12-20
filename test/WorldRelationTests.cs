@@ -133,6 +133,42 @@ public sealed class WorldRelationTests
         Assert.DoesNotContain(child3, childrenOfParent1);
     }
 
+    /// <summary>
+    /// 验证其他目标的关系挪位时当前查询不漏项、不重复。
+    /// </summary>
+    /// <param name="remove">是否移除旧关系；否则在当前目标之前插入关系。</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetEntitiesWithRelation_ContinuesAfterUnrelatedIndexShift(bool remove)
+    {
+        using var world = new World();
+        var other = world.CreateEntity();
+        var request = world.CreateEntity();
+        var item = world.CreateEntity();
+        var first = world.CreateEntity();
+        var second = world.CreateEntity();
+        var third = world.CreateEntity();
+
+        if (remove) world.AddRelation<TestChildOf>(item, other);
+        world.AddRelation<TestChildOf>(first, request);
+        world.AddRelation<TestChildOf>(second, request);
+        world.AddRelation<TestChildOf>(third, request);
+
+        var entities = world.GetEntitiesWithRelation<TestChildOf>(request);
+        Assert.True(entities.MoveNext());
+        Assert.Equal(first, entities.Current);
+
+        if (remove) world.RemoveRelation<TestChildOf>(item);
+        else world.AddRelation<TestChildOf>(item, other);
+
+        Assert.True(entities.MoveNext());
+        Assert.Equal(second, entities.Current);
+        Assert.True(entities.MoveNext());
+        Assert.Equal(third, entities.Current);
+        Assert.False(entities.MoveNext());
+    }
+
     [Fact]
     public void TryGetRelationTarget_DeadTarget_IsAliveFalse()
     {

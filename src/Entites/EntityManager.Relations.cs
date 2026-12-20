@@ -11,6 +11,11 @@ namespace ExtenderApp.ECS.Entities
         private readonly List<RelationEntry> _incoming = new();
 
         /// <summary>
+        /// 反向关系索引的位置版本，仅在增删记录时更新。
+        /// </summary>
+        private ulong _incomingVersion;
+
+        /// <summary>
         /// 同一目标与来源的关系类型合并在一条记录的位掩码中。
         /// </summary>
         private readonly record struct RelationEntry(Entity Target, Entity Source, ulong Types);
@@ -52,6 +57,9 @@ namespace ExtenderApp.ECS.Entities
         /// <summary>
         /// 登记关系；同一对实体的关系位合并到同一条记录。
         /// </summary>
+        /// <param name="type">要登记的关系类型编号。</param>
+        /// <param name="target">关系指向的目标实体。</param>
+        /// <param name="child">关系来源实体。</param>
         private void AddIncomingRelation(ushort type, Entity target, Entity child)
         {
             int index = FindIncomingIndex(target, child);
@@ -59,6 +67,7 @@ namespace ExtenderApp.ECS.Entities
             if (index < 0)
             {
                 _incoming.Insert(~index, new RelationEntry(target, child, bit));
+                _incomingVersion = unchecked(_incomingVersion + 1);
                 return;
             }
 
@@ -85,6 +94,9 @@ namespace ExtenderApp.ECS.Entities
         /// <summary>
         /// 清除指定的关系位；没有剩余关系时移除记录。
         /// </summary>
+        /// <param name="target">关系指向的目标实体。</param>
+        /// <param name="child">关系来源实体。</param>
+        /// <param name="types">要移除的关系类型位集。</param>
         private void RemoveIncomingRelations(Entity target, Entity child, ulong types)
         {
             int index = FindIncomingIndex(target, child);
@@ -96,17 +108,24 @@ namespace ExtenderApp.ECS.Entities
             if (remaining != 0)
                 _incoming[index] = entry with { Types = remaining };
             else
+            {
                 _incoming.RemoveAt(index);
+                _incomingVersion = unchecked(_incomingVersion + 1);
+            }
         }
 
         /// <summary>
         /// 定位目标编号的区间；枚举时再比对完整目标实体。
         /// </summary>
-        private IncomingEnumerator GetIncoming(Entity target, bool reverse = false)
+        /// <param name="target">要反查的目标实体。</param>
+        /// <param name="reverse">是否按相反顺序枚举。</param>
+        /// <param name="resumeOnChange">是否在索引挪位后继续枚举。</param>
+        /// <returns>指定目标的关系枚举器。</returns>
+        private IncomingEnumerator GetIncoming(Entity target, bool reverse = false, bool resumeOnChange = false)
         {
             int start = FindBoundary(target.Id, afterMatches: false);
             int end = FindBoundary(target.Id, afterMatches: true);
-            return new(this, target, start, end, reverse);
+            return new(this, target, start, end, reverse, resumeOnChange);
         }
 
         /// <summary>
@@ -135,17 +154,34 @@ namespace ExtenderApp.ECS.Entities
         {
             private readonly EntityManager? _owner;
             private readonly Entity _target;
-            private readonly int _end;
             private readonly int _step;
+            private readonly bool _resumeOnChange;
+            private int _end;
             private int _next;
+            private ulong _version;
+            private bool _hasCurrent;
+            private bool _finished;
 
-            internal IncomingEnumerator(EntityManager owner, Entity target, int start, int end, bool reverse)
+            /// <summary>
+            /// 记录初始关系区间、方向和位置版本。
+            /// </summary>
+            /// <param name="owner">拥有索引的实体管理器。</param>
+            /// <param name="target">关系指向的目标实体。</param>
+            /// <param name="start">区间起始下标。</param>
+            /// <param name="end">区间结束下标，不含该项。</param>
+            /// <param name="reverse">是否倒序遍历。</param>
+            /// <param name="resumeOnChange">是否在索引挪位后继续。</param>
+            internal IncomingEnumerator(EntityManager owner, Entity target, int start, int end, bool reverse, bool resumeOnChange)
             {
                 _owner = owner;
                 _target = target;
                 _next = reverse ? end - 1 : start;
                 _end = reverse ? start - 1 : end;
                 _step = reverse ? -1 : 1;
+                _resumeOnChange = resumeOnChange;
+                _version = owner._incomingVersion;
+                _hasCurrent = false;
+                _finished = false;
                 Current = default;
             }
 
@@ -153,10 +189,16 @@ namespace ExtenderApp.ECS.Entities
 
             public IncomingEnumerator GetEnumerator() => this;
 
+            /// <summary>
+            /// 推进到下一条关系，必要时从已返回项之后重新定位。
+            /// </summary>
+            /// <returns>找到下一条关系时返回 true，否则返回 false。</returns>
             public bool MoveNext()
             {
-                if (_owner is null)
+                if (_owner is null || _finished)
                     return false;
+                if (_resumeOnChange && _version != _owner._incomingVersion)
+                    Resume(_owner);
                 while (_next != _end)
                 {
                     int index = _next;
@@ -165,17 +207,45 @@ namespace ExtenderApp.ECS.Entities
                     if (entry.Target != _target)
                         continue;
                     Current = (entry.Source, entry.Types);
+                    _hasCurrent = true;
                     return true;
                 }
+                _finished = true;
                 return false;
+            }
+
+            /// <summary>
+            /// 按当前索引边界和上一条关系的完整排序键恢复遍历。
+            /// </summary>
+            /// <param name="owner">拥有索引的实体管理器。</param>
+            private void Resume(EntityManager owner)
+            {
+                int start = owner.FindBoundary(_target.Id, afterMatches: false);
+                int end = owner.FindBoundary(_target.Id, afterMatches: true);
+                _end = _step > 0 ? end : start - 1;
+                _version = owner._incomingVersion;
+                if (!_hasCurrent)
+                {
+                    _next = _step > 0 ? start : end - 1;
+                    return;
+                }
+
+                int index = owner.FindIncomingIndex(_target, Current.Source);
+                int next = _step > 0 ? (index >= 0 ? index + 1 : ~index)
+                    : (index >= 0 ? index : ~index) - 1;
+                _next = Math.Clamp(next, _step > 0 ? start : start - 1,
+                    _step > 0 ? end : end - 1);
             }
         }
 
         /// <summary>
         /// 按单个关系类型查询指向目标的实体。
         /// </summary>
+        /// <param name="type">要筛选的关系类型。</param>
+        /// <param name="target">关系指向的目标实体。</param>
+        /// <returns>索引挪位后可继续读取指定目标的关系枚举器。</returns>
         internal RelationTargetEntityEnumerator GetEntitiesWithRelation(RelationType type, Entity target)
-            => new(GetIncoming(target), type.TypeIndex);
+            => new(GetIncoming(target, resumeOnChange: true), type.TypeIndex);
 
         /// <summary>
         /// 查询指向同一目标且满足全部指定关系的实体。

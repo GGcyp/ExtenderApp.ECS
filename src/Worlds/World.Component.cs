@@ -54,7 +54,13 @@ namespace ExtenderApp.ECS
         public EntityComponentOperation AddComponent<T>(Entity entity, T component)
             => GetEntityComponentOperation(entity).AddComponent(component);
 
-        /// <summary>添加缺失组件或更新已有组件的值。</summary>
+        /// <summary>
+        /// 添加缺失组件或更新已有组件的值。
+        /// </summary>
+        /// <typeparam name="T">要添加或更新的组件类型。</typeparam>
+        /// <param name="entity">要操作的实体。</param>
+        /// <param name="component">要写入的组件数据。</param>
+        /// <returns>用于继续操作同一实体组件的结构体。</returns>
         public EntityComponentOperation AddOrSetComponent<T>(Entity entity, T component)
             => GetEntityComponentOperation(entity).AddOrSetComponent(component);
 
@@ -105,15 +111,11 @@ namespace ExtenderApp.ECS
         #region WorldComponent
 
         /// <summary>
-        /// 将指定类型的世界组件写入世界（创建或覆盖）。每种类型一个世界级单例值，跨系统共享全局状态。
-        /// 写入操作仅允许在主线程执行。
+        /// 将指定类型的世界组件写入世界（创建或覆盖）。每种类型一个世界级单例值，跨系统共享全局状态。 写入操作仅允许在主线程执行。
         /// </summary>
         /// <typeparam name="T">世界组件的值类型（struct）。</typeparam>
         /// <param name="value">要写入的世界组件值（按 in 传递以避免不必要拷贝）。</param>
-        /// <remarks>
-        /// 建议在主线程的确定性同步点（例如每帧开始、系统组边界或帧末）进行更新，
-        /// 以便并行系统在整个阶段内读取到一致的快照数据。
-        /// </remarks>
+        /// <remarks>建议在主线程的确定性同步点（例如每帧开始、系统组边界或帧末）进行更新， 以便并行系统在整个阶段内读取到一致的快照数据。</remarks>
         public void SetWorldComponent<T>(in T value)
         {
             ThrowIfStructuralChangeForbidden();

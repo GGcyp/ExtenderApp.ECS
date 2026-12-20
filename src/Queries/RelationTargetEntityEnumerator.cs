@@ -3,7 +3,7 @@ using ExtenderApp.ECS.Entities;
 namespace ExtenderApp.ECS.Queries
 {
     /// <summary>
-    /// 枚举以指定关系指向目标的实体。枚举期间禁止结构修改。
+    /// 枚举指向指定目标的匹配关系；单类型查询可在其他关系变动后继续。
     /// </summary>
     public struct RelationTargetEntityEnumerator
     {
