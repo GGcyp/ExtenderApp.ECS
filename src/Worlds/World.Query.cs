@@ -15,58 +15,102 @@ namespace ExtenderApp.ECS
         /// <summary>
         /// 创建或获取包含单个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1> Query<T1>()
-            => QueryBuilder().WithAll<T1>().Build<T1>();
+            => QueryBuilder().Build<T1>();
 
         /// <summary>
         /// 创建或获取包含两个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2> Query<T1, T2>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().Build<T1, T2>();
+            => QueryBuilder().Build<T1, T2>();
 
         /// <summary>
         /// 创建或获取包含三个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <typeparam name="T3">第 3 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2, T3> Query<T1, T2, T3>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().WithAll<T3>().Build<T1, T2, T3>();
+            => QueryBuilder().Build<T1, T2, T3>();
 
         /// <summary>
         /// 创建或获取包含四个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <typeparam name="T3">第 3 列的组件类型。</typeparam>
+        /// <typeparam name="T4">第 4 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2, T3, T4> Query<T1, T2, T3, T4>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().WithAll<T3>().WithAll<T4>().Build<T1, T2, T3, T4>();
+            => QueryBuilder().Build<T1, T2, T3, T4>();
 
         /// <summary>
         /// 创建或获取包含五个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <typeparam name="T3">第 3 列的组件类型。</typeparam>
+        /// <typeparam name="T4">第 4 列的组件类型。</typeparam>
+        /// <typeparam name="T5">第 5 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2, T3, T4, T5> Query<T1, T2, T3, T4, T5>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().WithAll<T3>().WithAll<T4>().WithAll<T5>().Build<T1, T2, T3, T4, T5>();
+            => QueryBuilder().Build<T1, T2, T3, T4, T5>();
 
         /// <summary>
         /// 创建或获取包含六个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <typeparam name="T3">第 3 列的组件类型。</typeparam>
+        /// <typeparam name="T4">第 4 列的组件类型。</typeparam>
+        /// <typeparam name="T5">第 5 列的组件类型。</typeparam>
+        /// <typeparam name="T6">第 6 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2, T3, T4, T5, T6> Query<T1, T2, T3, T4, T5, T6>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().WithAll<T3>().WithAll<T4>().WithAll<T5>().WithAll<T6>().Build<T1, T2, T3, T4, T5, T6>();
+            => QueryBuilder().Build<T1, T2, T3, T4, T5, T6>();
 
         /// <summary>
         /// 创建或获取包含七个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <typeparam name="T3">第 3 列的组件类型。</typeparam>
+        /// <typeparam name="T4">第 4 列的组件类型。</typeparam>
+        /// <typeparam name="T5">第 5 列的组件类型。</typeparam>
+        /// <typeparam name="T6">第 6 列的组件类型。</typeparam>
+        /// <typeparam name="T7">第 7 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2, T3, T4, T5, T6, T7> Query<T1, T2, T3, T4, T5, T6, T7>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().WithAll<T3>().WithAll<T4>().WithAll<T5>().WithAll<T6>().WithAll<T7>().Build<T1, T2, T3, T4, T5, T6, T7>();
+            => QueryBuilder().Build<T1, T2, T3, T4, T5, T6, T7>();
 
         /// <summary>
         /// 创建或获取包含八个组件类型的实体查询。
         /// </summary>
+        /// <typeparam name="T1">第 1 列的组件类型。</typeparam>
+        /// <typeparam name="T2">第 2 列的组件类型。</typeparam>
+        /// <typeparam name="T3">第 3 列的组件类型。</typeparam>
+        /// <typeparam name="T4">第 4 列的组件类型。</typeparam>
+        /// <typeparam name="T5">第 5 列的组件类型。</typeparam>
+        /// <typeparam name="T6">第 6 列的组件类型。</typeparam>
+        /// <typeparam name="T7">第 7 列的组件类型。</typeparam>
+        /// <typeparam name="T8">第 8 列的组件类型。</typeparam>
+        /// <returns>按声明顺序返回组件的查询。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public EntityQuery<T1, T2, T3, T4, T5, T6, T7, T8> Query<T1, T2, T3, T4, T5, T6, T7, T8>()
-            => QueryBuilder().WithAll<T1>().WithAll<T2>().WithAll<T3>().WithAll<T4>().WithAll<T5>().WithAll<T6>().WithAll<T7>().WithAll<T8>().Build<T1, T2, T3, T4, T5, T6, T7, T8>();
+            => QueryBuilder().Build<T1, T2, T3, T4, T5, T6, T7, T8>();
 // </auto-generated:QUERY_TYPED>
 
         #endregion Query

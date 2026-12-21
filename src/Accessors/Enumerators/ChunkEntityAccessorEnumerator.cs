@@ -61,8 +61,10 @@ namespace ExtenderApp.ECS.Accessors
         }
 
         /// <summary>
-        /// 使用指定的实体段列表初始化枚举器，并跳过上次触碰版本小于 <paramref name="version" /> 的段（0 表示不跳过）。
+        /// 使用指定的实体段列表初始化枚举器，仅遍历快照之后变化的段（0 表示不跳过）。
         /// </summary>
+        /// <param name="segmentInfoList">要遍历的实体段列表。</param>
+        /// <param name="version">版本快照，零表示关闭过滤。</param>
         internal ChunkEntityAccessorEnumerator(ArchetypeEntitySegmentInfoList segmentInfoList, ulong version)
         {
             _list = segmentInfoList;
@@ -108,7 +110,7 @@ namespace ExtenderApp.ECS.Accessors
                     return false;
 
                 var segmentInfo = _list[_segmentIndex];
-                if (segmentInfo.Count > 0 && (_version == 0 || segmentInfo.Version >= _version))
+                if (segmentInfo.Count > 0 && segmentInfo.MatchesVersion(_version))
                 {
                     Current = new(segmentInfo);
                     _segmentIndex++;

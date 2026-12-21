@@ -23,10 +23,9 @@ namespace ExtenderApp.ECS.Accessors
         public ComponentAccessor<T> Current => new(_current);
 
         /// <summary>
-        /// 使用指定的 Archetype 和版本号初始化枚举器实例。枚举器将遍历 Archetype 中与类型 T1 相关的块，并跳过版本号小于指定版本的块（如果 version &gt; 0）。
+        /// 遍历指定原型的组件块。
         /// </summary>
         /// <param name="archetype">要枚举的 Archetype。</param>
-        /// <param name="version">用于跳过旧版本块的版本号（0 表示不跳过）。</param>
         internal ChunkAccessorEnumerator(Archetype archetype)
         {
             archetype.ComponentMask.TryGetEncodedPosition<T>(out var typeIndex);
@@ -53,8 +52,13 @@ namespace ExtenderApp.ECS.Accessors
         }
 
         /// <summary>
-        /// 带 SkipUnchanged 段级过滤的切片构造：跳过对应实体段版本低于 <paramref name="skipVersion"/> 的块，保证与实体枚举器的行对齐。
+        /// 按对应实体段的快照版本过滤组件块，保证组件列与实体行对齐。
         /// </summary>
+        /// <param name="list">要遍历的组件块列表。</param>
+        /// <param name="segments">与组件块对齐的实体段列表。</param>
+        /// <param name="skipVersion">版本快照，零表示关闭过滤。</param>
+        /// <param name="startChunkListIndex">首个组件块的下标。</param>
+        /// <param name="chunkListSpan">要遍历的块数，非正值表示遍历到末尾。</param>
         internal ChunkAccessorEnumerator(ArchetypeChunkList<T> list, ArchetypeEntitySegmentInfoList? segments, ulong skipVersion, int startChunkListIndex, int chunkListSpan)
         {
             _list = list;
@@ -108,7 +112,7 @@ namespace ExtenderApp.ECS.Accessors
                 if (index >= _count)
                     return false;
 
-                if (_skipVersion != 0 && _segments is not null && _segments[index].Version < _skipVersion)
+                if (_segments is not null && !_segments[index].MatchesVersion(_skipVersion))
                 {
                     index++;
                     continue;

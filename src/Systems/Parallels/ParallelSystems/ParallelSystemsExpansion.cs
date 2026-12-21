@@ -38,6 +38,9 @@ namespace ExtenderApp.ECS.Systems.Parallels
         public static void AddWorkItem<TSystem>(this ParallelJobManager manager, EntityQueryCore queryCore, SystemUpdateContext systemUpdateContext, TSystem system = default, Type? barrier = null)
             where TSystem : struct, IParallelSystem
         {
+            if (!queryCore.BelongsTo(systemUpdateContext.CurrentWorld.ArchetypeRepository))
+                throw new ArgumentException("并行查询不属于当前世界。", nameof(queryCore));
+
             var head = queryCore.GetArchetypeSegmentHead();
             if (head == null)
                 return;

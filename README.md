@@ -10,7 +10,7 @@
 ## 特性概览
 
 - **World**：实体创建/销毁、组件读写、世界组件、命令缓冲与系统组调度。
-- **查询**：`Query<T1,...,T8>()`、`EntityQueryBuilder` / `With<...>()`、`EntityQueryRow` 行遍历（`Deconstruct` 引用解构 / 元组隐式转换）。
+- **查询**支持 `Query<T1,...,T8>()`、`EntityQueryBuilder` 条件筛选、`Count`、`Any()` 和 `EntityQueryRow` 行遍历。
 - **系统**：`ISystem` 生命周期（`OnCreate` / `OnStart` / `OnUpdate` / `OnStop` / `OnDestroy`），`IParallelSystem<...>` + `AddParallelSystem` 并行遍历。
 - **作业屏障**：并行作业可挂到类型标记屏障，主线程系统注册时声明前置依赖，运行前等待对应作业完成。
 - **线程**：`World` 与 `SystemUpdateContext` 相关 API 需在**创建该 World 的线程**上使用（内部会做检测，不再依赖全局主线程记录）。
@@ -135,9 +135,10 @@ world.DestroySystems();
 
 ## 查询与写入
 
-- **快捷查询**：`updateContext.Query<T>()` 等价于 `With<T>().Build()`。
-- **复杂条件**：使用 `updateContext.QueryBuilder()` 或 `With<T1,...>()` 链式配置后 `Build()`。
-- **链式剔除**：类型化查询支持 `query.Without<TX>()`（等价于追加 `WithNone<TX>()`）；`WithNone`/`Without` 与查询组件重叠时抛异常，不会静默产生永远为空的查询。
+- `Query<T>()` 等价于 `QueryBuilder().Build<T>()`。`Build<T>()` 要求实体拥有 `T` 并返回该组件列。`WithAll<T>().Build()` 使用相同的筛选条件，只返回实体句柄。
+- 同一世界内，筛选条件相同的查询共享原型匹配结果。返回列由泛型参数指定，转为非泛型 `EntityQuery` 后仍保留原筛选条件和版本快照，委托接收单个 `Entity`。
+- `Without<T>()` 等价于追加 `WithNone<T>()`。两者都能排除空标签，排除必需组件会抛出 `ArgumentException`。空标签只能用于筛选。
+- `IsValid` 表示查询已初始化且所属世界仍可用。`IsEmpty` 仅判断查询是否尚未初始化。世界释放后读取结果会抛出 `ObjectDisposedException`。
 - **按行访问**：`foreach` 得到 `EntityQueryRow<...>`；`Deconstruct(out RefRW<T>...)` 取可写引用做原地修改，隐式转换取 `RefRO<T>` 只读引用或组件值。注意隐式转 `(T1, ...)` 元组/单组件值会产生整列值拷贝，性能敏感路径请用 `Deconstruct`。
 
 ---
@@ -146,9 +147,14 @@ world.DestroySystems();
 
 ```csharp
 int count = world.GetEntityCount();   // 当前存活实体总数
+var query = world.QueryBuilder().WithAll<Position>().Build();
+int matched = query.Count;            // 当前查询可遍历的实体数
+bool exists = query.Any();            // 找到第一行即停止
 ```
 
 `GetEntityCount()` 返回当前世界内存活的实体总数，创建（含批量）与销毁时实时更新，可在任意时刻调用（主线程 API）。
+
+泛型与非泛型查询都支持 `Count` 和 `Any()`。普通查询按匹配的原型累加数量，启用 `SkipUnchanged()` 后按可见实体段统计。无条件查询只遍历已进入原型的实体，直接用 `CreateEntity()` 创建且尚未进入原型的空实体仅计入世界总数。
 
 ---
 
@@ -304,7 +310,7 @@ public readonly record struct ItemLevel(int Value);
 - 并行调度模式：`WorldOptions.ParallelScheduling` 默认是 `SafeSynchronous`，每次 `AddParallelSystem` 调用内部仍按分片并行，但返回前会等待本批次完成；`ManualBarriers` 保留异步提交，由调用方负责使用屏障同步依赖并保证并发访问安全。
 - 命令缓冲组件数据命令：`CommandBuffer.AddComponent/SetComponent(Entity, T)` 仅支持 `unmanaged` 结构体（含 `bool` 等基础字段的结构体可用）；含引用字段的结构体与 `class` 组件不支持带数据载荷的命令，可用无载荷的 `AddComponent<T>(Entity)`。
 - `CommandBuffer.ModifyComponent`：按掩码整体切换实体组件集合，回放时保留实体既有关系类型。
-- `SkipUnchanged`：在调用点捕获结构版本快照，遍历时跳过快照前未再被触碰的块/段；版本粒度按块（同一块内新增的实体会使整块进入遍历）。
+- `SkipUnchanged()` 在调用时捕获结构版本，只遍历版本严格大于快照的实体段。向已有段新增实体会使整段进入结果。纯组件值写入不会推进结构版本。组件列与实体段无法对齐时，该原型沿用全量遍历。`SkipUnchanged(false)` 可关闭版本过滤。
 - 查询组件个数上限默认 8，可用 `pwsh tools/gen-arity.ps1 -Arity N` 重新生成（上限 64）。从 9 个组件起，生成器仅提供解构与单列转换。
 - 启用 `ContinuousIntegrationBuild=true` 的构建需要 PowerShell 7（`pwsh`），会执行 `tools/gen-arity.ps1 -Check` 校验生成代码。若自定义查询上限，请同步调整脚本默认值。
 - 默认情况下，系统的 `OnUpdate` 抛异常后，同组其余系统继续运行。`FaultWorld` 策略会停止调度并标记世界故障。调度器等待屏障失败时也会停止调度后续系统。

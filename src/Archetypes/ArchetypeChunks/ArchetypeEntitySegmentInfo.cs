@@ -33,6 +33,13 @@ namespace ExtenderApp.ECS.Archetypes
         public ulong Version;
 
         /// <summary>
+        /// 判断当前实体段是否在查询快照之后发生过结构变更。
+        /// </summary>
+        /// <param name="version">查询快照版本，零表示关闭版本过滤。</param>
+        /// <returns>关闭过滤或段版本严格大于快照版本时返回真。</returns>
+        internal readonly bool MatchesVersion(ulong version) => version == 0 || Version > version;
+
+        /// <summary>
         /// 初始化 <see cref="ArchetypeEntitySegmentInfo" /> 的新实例。
         /// </summary>
         /// <param name="entities">实体数组。</param>

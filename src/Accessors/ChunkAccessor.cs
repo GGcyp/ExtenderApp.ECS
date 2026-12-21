@@ -25,8 +25,11 @@ namespace ExtenderApp.ECS.Accessors
         }
 
         /// <summary>
-        /// 带 SkipUnchanged 段级过滤的构造：块枚举器跳过对应实体段版本低于 <paramref name="skipVersion"/> 的块。
+        /// 以实体段的版本为依据，只遍历快照之后发生结构变更的组件块。
         /// </summary>
+        /// <param name="chunks">要遍历的组件块列表。</param>
+        /// <param name="segments">与组件块对齐的实体段列表。</param>
+        /// <param name="skipVersion">版本快照，零表示关闭过滤。</param>
         internal ChunkAccessor(ArchetypeChunkList<T> chunks, ArchetypeEntitySegmentInfoList? segments, ulong skipVersion)
         {
             _chunks = chunks;
