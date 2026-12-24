@@ -5,11 +5,13 @@ using Xunit;
 namespace ECSTest;
 
 /// <summary>
-/// 已销毁实体上调用组件 API 时的稳定失败语义（钉死当前实现，便于回归）。
-/// 解析 Archetype 失败时由 <c>EntityComponentOperation.TryGetArchetype</c> 抛出，文案为「无法获取实体组件原型」。
+/// 验证已销毁实体调用组件 API 时的异常及实体状态隔离行为。
 /// </summary>
 public sealed class WorldEntityInvalidOperationTests
 {
+    /// <summary>
+    /// 验证读取已销毁实体的组件时抛出无效操作异常。
+    /// </summary>
     [Fact]
     public void GetComponent_AfterDestroy_ThrowsInvalidOperation()
     {
@@ -17,10 +19,14 @@ public sealed class WorldEntityInvalidOperationTests
         var e = world.CreateEntity(new TestPosition());
         world.DestroyEntity(e);
 
-        var ex = Assert.Throws<InvalidOperationException>(() => world.GetComponent<TestPosition>(e));
-        Assert.StartsWith("无法获取实体组件原型", ex.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => world.GetComponent<TestPosition>(e));
+        Assert.False(world.IsAlive(e));
+        Assert.Equal(0, world.GetEntityCount());
     }
 
+    /// <summary>
+    /// 验证写入已销毁实体的组件时抛出无效操作异常。
+    /// </summary>
     [Fact]
     public void SetComponent_AfterDestroy_ThrowsInvalidOperation()
     {
@@ -28,11 +34,15 @@ public sealed class WorldEntityInvalidOperationTests
         var e = world.CreateEntity(new TestPosition());
         world.DestroyEntity(e);
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidOperationException>(() =>
             world.SetComponent(e, new TestPosition { X = 1, Y = 1 }));
-        Assert.StartsWith("无法获取实体组件原型", ex.Message, StringComparison.Ordinal);
+        Assert.False(world.IsAlive(e));
+        Assert.Equal(0, world.GetEntityCount());
     }
 
+    /// <summary>
+    /// 验证为已销毁实体添加组件时抛出无效操作异常。
+    /// </summary>
     [Fact]
     public void AddComponent_AfterDestroy_ThrowsInvalidOperation()
     {
@@ -40,9 +50,37 @@ public sealed class WorldEntityInvalidOperationTests
         var e = world.CreateEntity(new TestPosition());
         world.DestroyEntity(e);
 
-        var ex = Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidOperationException>(() =>
             world.AddComponent(e, new TestVelocity()));
-        Assert.StartsWith("无法获取实体组件原型", ex.Message, StringComparison.Ordinal);
+        Assert.False(world.IsAlive(e));
+        Assert.Equal(0, world.GetEntityCount());
+    }
+
+    /// <summary>
+    /// 验证实体编号复用后，旧句柄无法读取或修改新实体的组件。
+    /// </summary>
+    [Fact]
+    public void ComponentOperations_AfterIdReuse_RejectStaleHandle()
+    {
+        using var world = new World();
+        var stale = world.CreateEntity(new TestPosition());
+        world.DestroyEntity(stale);
+        var replacement = world.CreateEntity(new TestPosition { X = 13, Y = 17 });
+
+        Assert.Equal(stale.Id, replacement.Id);
+        Assert.NotEqual(stale.Version, replacement.Version);
+        Assert.Throws<InvalidOperationException>(() => world.GetComponent<TestPosition>(stale));
+        Assert.Throws<InvalidOperationException>(() =>
+            world.SetComponent(stale, new TestPosition { X = 99, Y = 99 }));
+        Assert.Throws<InvalidOperationException>(() => world.AddComponent(stale, new TestVelocity()));
+
+        Assert.False(world.IsAlive(stale));
+        Assert.True(world.IsAlive(replacement));
+        Assert.Equal(1, world.GetEntityCount());
+        Assert.Equal(0, world.Query<TestVelocity>().Count);
+        var position = world.GetComponent<TestPosition>(replacement);
+        Assert.Equal(13f, position.X);
+        Assert.Equal(17f, position.Y);
     }
 
     /// <summary>

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ECSTest.Components;
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Abstract;
@@ -76,46 +75,110 @@ public sealed class FixRound2Tests
         world.ResetAfterFault();
     }
 
-    // Dispose 顺序：在途作业先排空，OnStop/OnDestroy 后于作业完成执行。
+    /// <summary>
+    /// 保存世界销毁阶段的作业和系统回调顺序。
+    /// </summary>
     private static class DisposeOrderState
     {
-        public static long JobCompletedAt;
-        public static long OnStopAt;
-        public static long OnDestroyAt;
+        /// <summary>
+        /// 当前回调顺序号。
+        /// </summary>
+        public static int Sequence;
+
+        /// <summary>
+        /// 作业完成顺序号。
+        /// </summary>
+        public static int JobCompletedAt;
+
+        /// <summary>
+        /// 系统停止顺序号。
+        /// </summary>
+        public static int OnStopAt;
+
+        /// <summary>
+        /// 系统销毁顺序号。
+        /// </summary>
+        public static int OnDestroyAt;
+
+        /// <summary>
+        /// 允许在途作业继续执行的信号。
+        /// </summary>
+        public static ManualResetEventSlim? DisposeRequested;
     }
 
+    /// <summary>
+    /// 在销毁请求前保持未完成的并行作业。
+    /// </summary>
     private struct SlowJob : IParallelSystem
     {
+        /// <summary>
+        /// 等待销毁请求信号后完成作业并记录顺序。
+        /// </summary>
+        /// <param name="queryResult">作业覆盖的实体查询结果。</param>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
+            if (!DisposeOrderState.DisposeRequested!.Wait(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("作业等待销毁请求超时。");
+
             Thread.Sleep(100);
-            DisposeOrderState.JobCompletedAt = Stopwatch.GetTimestamp();
+            DisposeOrderState.JobCompletedAt = Interlocked.Increment(ref DisposeOrderState.Sequence);
         }
     }
 
+    /// <summary>
+    /// 在系统更新中请求销毁世界并记录停止和销毁回调顺序。
+    /// </summary>
     private struct SelfDisposeSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext) { }
         public void OnStart() { }
 
+        /// <summary>
+        /// 确认存在未完成作业后立即请求销毁世界。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<SlowJob>(); // 作业在途
-            updateContext.CurrentWorld.Dispose();       // 在途作业下销毁：应先排空再停系统
+            updateContext.AddParallelSystem<SlowJob>();
+            try
+            {
+                Assert.True(updateContext.CurrentWorld.PJManager.OutstandingJobs > 0,
+                    "销毁请求前应有未完成的作业。");
+            }
+            finally
+            {
+                DisposeOrderState.DisposeRequested!.Set();
+            }
+
+            updateContext.CurrentWorld.Dispose();
         }
 
-        public void OnStop() { DisposeOrderState.OnStopAt = Stopwatch.GetTimestamp(); }
-        public void OnDestroy() { DisposeOrderState.OnDestroyAt = Stopwatch.GetTimestamp(); }
+        /// <summary>
+        /// 记录系统停止回调顺序。
+        /// </summary>
+        public void OnStop() => DisposeOrderState.OnStopAt = Interlocked.Increment(ref DisposeOrderState.Sequence);
+
+        /// <summary>
+        /// 记录系统销毁回调顺序。
+        /// </summary>
+        public void OnDestroy() => DisposeOrderState.OnDestroyAt = Interlocked.Increment(ref DisposeOrderState.Sequence);
     }
 
+    /// <summary>
+    /// 验证更新中的在途作业完成早于世界销毁时的系统生命周期回调。
+    /// </summary>
     [Fact]
     public void Dispose_DrainsJobsBeforeSystemCallbacks()
     {
+        using var disposeRequested = new ManualResetEventSlim(false);
+        DisposeOrderState.DisposeRequested = disposeRequested;
+        DisposeOrderState.Sequence = 0;
         DisposeOrderState.JobCompletedAt = 0;
         DisposeOrderState.OnStopAt = 0;
         DisposeOrderState.OnDestroyAt = 0;
 
-        var world = new World(new WorldOptions
+        using var world = new World(new WorldOptions
         {
             ParallelScheduling = WorldParallelSchedulingMode.Pipelined,
         });
@@ -127,10 +190,9 @@ public sealed class FixRound2Tests
 
         world.Update(1f / 60f); // 系统内在途作业下销毁世界
 
-        Assert.True(DisposeOrderState.JobCompletedAt > 0, "作业应已完成。");
-        Assert.True(DisposeOrderState.JobCompletedAt <= DisposeOrderState.OnStopAt,
-            "OnStop 必须发生在作业完成之后。");
-        Assert.True(DisposeOrderState.OnStopAt <= DisposeOrderState.OnDestroyAt,
-            "OnDestroy 必须发生在 OnStop 之后。");
+        Assert.True(world.IsDisposed);
+        Assert.Equal(1, DisposeOrderState.JobCompletedAt);
+        Assert.Equal(2, DisposeOrderState.OnStopAt);
+        Assert.Equal(3, DisposeOrderState.OnDestroyAt);
     }
 }

@@ -70,6 +70,9 @@ public sealed class EntityDestroyListenerTests
             Assert.Equal(i, listener.Received[i].X);
     }
 
+    /// <summary>
+    /// 验证按查询销毁仅通知命中实体并保留未匹配实体。
+    /// </summary>
     [Fact]
     public void DestroyEntitiesForQuery_InvokesForMatchesOnly()
     {
@@ -77,13 +80,20 @@ public sealed class EntityDestroyListenerTests
         var listener = new PositionListener();
         world.RegisterDestroyListener<TestPosition, PositionListener>(listener);
 
-        world.CreateEntity(new TestPosition { X = 1 });
-        world.CreateEntity(new TestPosition { X = 2 });
-        world.CreateEntity(new TestVelocity());
+        var first = world.CreateEntity(new TestPosition { X = 1 });
+        var second = world.CreateEntity(new TestPosition { X = 2 });
+        var survivor = world.CreateEntity(new TestVelocity { Dx = 3 });
 
         world.DestroyEntitiesForQuery(world.Query<TestPosition>());
 
         Assert.Equal(2, listener.Received.Count);
+        Assert.Contains(listener.Received, position => position.X == 1f);
+        Assert.Contains(listener.Received, position => position.X == 2f);
+        Assert.False(world.IsAlive(first));
+        Assert.False(world.IsAlive(second));
+        Assert.True(world.IsAlive(survivor));
+        Assert.Equal(1, world.GetEntityCount());
+        Assert.Equal(3f, world.GetComponent<TestVelocity>(survivor).Dx);
     }
 
     [Fact]
@@ -164,6 +174,25 @@ public sealed class EntityDestroyListenerTests
         Assert.Equal(new[] { "L2:0" }, secondLog);
     }
 
+    /// <summary>
+    /// 验证相同组件类型的不同监听器实现仍会覆盖登记。
+    /// </summary>
+    [Fact]
+    public void RegisterDifferentListenerForSameComponent_ReplacesFirst()
+    {
+        using var world = new World();
+        var first = new PositionListener();
+        var log = new List<string>();
+        var second = new TaggedPositionListener("L2", log);
+
+        world.RegisterDestroyListener<TestPosition, PositionListener>(first);
+        world.RegisterDestroyListener<TestPosition, TaggedPositionListener>(second);
+        world.DestroyEntity(world.CreateEntity(new TestPosition { X = 3 }));
+
+        Assert.Empty(first.Received);
+        Assert.Equal(new[] { "L2:3" }, log);
+    }
+
     [Fact]
     public void MultipleTypes_EachInvokedIndependentlyWithOwnComponent()
     {
@@ -233,23 +262,31 @@ public sealed class EntityDestroyListenerTests
         Assert.Equal(new[] { "D:1", "D:2", "V:20", "V:10" }, log);
     }
 
-    /// <summary>记录收到的 TestPosition 组件值的监听器。</summary>
+    /// <summary>
+    /// 验证监听器抛出异常后其余监听器及批量销毁仍会完成，并报告首个异常。
+    /// </summary>
     [Fact]
     public void Destroy_WhenListenersThrow_CompletesBatchAndReportsFirstError()
     {
         using var world = new World();
         var listener = new ThrowingPositionListener();
+        var velocityListener = new VelocityListener();
         world.RegisterDestroyListener<TestPosition, ThrowingPositionListener>(listener);
-        var first = world.CreateEntity(new TestPosition { X = 1 });
-        var second = world.CreateEntity(new TestPosition { X = 2 });
+        world.RegisterDestroyListener<TestVelocity, VelocityListener>(velocityListener);
+        var first = world.CreateEntity(new TestPosition { X = 1 }, new TestVelocity { Dx = 10 });
+        var second = world.CreateEntity(new TestPosition { X = 2 }, new TestVelocity { Dx = 20 });
         var batch = new[] { first, second };
 
         var error = Assert.Throws<InvalidOperationException>(() => world.DestroyEntity(batch.AsSpan()));
 
         Assert.Equal("first", error.Message);
         Assert.Equal(2, listener.Count);
-        Assert.False(world.EManager.IsAlive(first));
-        Assert.False(world.EManager.IsAlive(second));
+        Assert.Equal(2, velocityListener.Received.Count);
+        Assert.Contains(velocityListener.Received, velocity => velocity.Dx == 10f);
+        Assert.Contains(velocityListener.Received, velocity => velocity.Dx == 20f);
+        Assert.False(world.IsAlive(first));
+        Assert.False(world.IsAlive(second));
+        Assert.Equal(0, world.GetEntityCount());
     }
 
     [Fact]

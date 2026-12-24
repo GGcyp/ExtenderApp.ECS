@@ -59,75 +59,117 @@ public sealed class P1FixRegressionTests
         world.DestroySystems();
     }
 
-    // A2：双列 SkipUnchanged——快照后新段的行必须成对产出，不发生列错位。
+    /// <summary>
+    /// 验证双列版本快照返回新实体的正确组件数据，不发生列错位。
+    /// </summary>
     [Fact]
     public void A2_SkipUnchanged_TwoColumns_RowsStayAligned()
     {
         using var world = new World();
 
         for (int i = 0; i < 16; i++)
-            world.CreateEntity(new TestPosition { X = i, Y = 0 }, new TestVelocity { Dx = i, Dy = 0 });
+            world.CreateEntity(new TestPosition { X = i, Y = 0 }, new TestVelocity { Dx = 100 + i, Dy = 0 });
 
         world.CreateEntity(new TestHealth { Value = 1 }); // 无关结构变更：抬高版本快照
 
         var query = world.Query<TestPosition, TestVelocity>().SkipUnchanged();
 
-        world.CreateEntity(new TestPosition { X = 3, Y = 0 }, new TestVelocity { Dx = 3, Dy = 0 });
-        world.CreateEntity(new TestPosition { X = 4, Y = 0 }, new TestVelocity { Dx = 4, Dy = 0 });
+        var first = world.CreateEntity(new TestPosition { X = 30, Y = 0 }, new TestVelocity { Dx = -300, Dy = 0 });
+        var second = world.CreateEntity(new TestPosition { X = 40, Y = 0 }, new TestVelocity { Dx = -400, Dy = 0 });
 
-        var found = new List<(float X, float Dx)>();
+        var found = new List<(Entity Entity, float X, float Dx)>();
         foreach (var row in query)
         {
-            row.Deconstruct(out RefRW<TestPosition> pos, out RefRW<TestVelocity> vel);
-            found.Add((pos.Value.X, vel.Value.Dx));
+            row.Deconstruct(out RefRW<TestPosition> pos, out RefRW<TestVelocity> vel, out Entity entity);
+            found.Add((entity, pos.Value.X, vel.Value.Dx));
         }
 
         Assert.Equal(2, found.Count);
-        Assert.Contains((3f, 3f), found);
-        Assert.Contains((4f, 4f), found);
+        Assert.Contains((first, 30f, -300f), found);
+        Assert.Contains((second, 40f, -400f), found);
     }
 
-    // A3：Dispose 时存在在途作业：排空后释放，共享池 worker 数量不变（不可再生资源不受损）。
-    private struct SlowJob : IParallelSystem
+    /// <summary>
+    /// 通过修改组件数据验证共享工作线程实际执行了作业。
+    /// </summary>
+    private struct WorkerProbeJob : IParallelSystem
     {
+        /// <summary>
+        /// 为作业覆盖的实体位置增加固定值。
+        /// </summary>
+        /// <param name="queryResult">作业覆盖的实体查询结果。</param>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
-            => Thread.Sleep(200);
+            => queryResult.ForEach<TestPosition>((ref TestPosition position) => position.X += 1);
     }
 
-    private struct SubmitSlowJobSystem : ISystem
+    /// <summary>
+    /// 在更新时提交共享工作线程验证作业。
+    /// </summary>
+    private struct SubmitWorkerProbeSystem : ISystem
     {
+        /// <summary>
+        /// 创建系统。
+        /// </summary>
+        /// <param name="createContext">系统创建上下文。</param>
         public void OnCreate(ref SystemCreateContext createContext) { }
+
+        /// <summary>
+        /// 启动系统。
+        /// </summary>
         public void OnStart() { }
 
+        /// <summary>
+        /// 提交验证作业。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
-            => updateContext.AddParallelSystem<SlowJob>();
+            => updateContext.AddParallelSystem<WorkerProbeJob>();
 
+        /// <summary>
+        /// 停止系统。
+        /// </summary>
         public void OnStop() { }
+
+        /// <summary>
+        /// 销毁系统。
+        /// </summary>
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 验证已完成作业的世界释放后，共享工作线程数量不变并仍能执行后续作业。
+    /// </summary>
     [Fact]
-    public void A3_DisposeWithInFlightJobs_KeepsSharedWorkersIntact()
+    public void A3_DisposeAfterJobsCompleted_KeepsSharedWorkersIntact()
     {
-        int workersBefore = GlobalWorkerPool.WorkerCount;
-
-        var world = new World(ManualBarriersOptions);
-        world.AddDefaultFrameSystem<SubmitSlowJobSystem>();
+        using var world = new World(ManualBarriersOptions);
+        world.AddDefaultFrameSystem<SubmitWorkerProbeSystem>();
         world.InitializeSystems();
         world.StartSystems();
-        world.CreateEntity(new TestPosition());
+        var first = world.CreateEntity(new TestPosition { X = 1 });
 
-        world.Update(1f / 60f); // 提交慢作业后立即返回（ManualBarriers）
+        // 系统组结束前排空作业，更新返回后不再有在途作业。
+        world.Update(1f / 60f);
+        Assert.Equal(2f, world.GetComponent<TestPosition>(first).X);
+        Assert.Equal(0, world.PJManager.OutstandingJobs);
+        int workersBefore = GlobalWorkerPool.WorkerCount;
 
-        // 作业仍在途时销毁：Dispose 先排空，不应抛异常，共享池 worker 不减少。
         world.Dispose();
 
         Assert.Equal(workersBefore, GlobalWorkerPool.WorkerCount);
 
-        // 后续 World 仍能正常执行并行作业。
-        using var world2 = new World();
-        world2.CreateEntity(new TestPosition());
-        Assert.True(world2.GetEntityCount() == 1);
+        // 在途销毁顺序由 FixRound2Tests 覆盖，这里验证下一世界仍可执行作业。
+        using var world2 = new World(ManualBarriersOptions);
+        world2.AddDefaultFrameSystem<SubmitWorkerProbeSystem>();
+        world2.InitializeSystems();
+        world2.StartSystems();
+        var second = world2.CreateEntity(new TestPosition { X = 5 });
+
+        world2.Update(1f / 60f);
+        Assert.Equal(6f, world2.GetComponent<TestPosition>(second).X);
+        Assert.Equal(0, world2.PJManager.OutstandingJobs);
+        Assert.Equal(workersBefore, GlobalWorkerPool.WorkerCount);
     }
 
     // A4：系统异常与作业异常同时存在时，二者都必须出现在最终聚合异常中。
@@ -203,6 +245,9 @@ public sealed class P1FixRegressionTests
         }
     }
 
+    /// <summary>
+    /// 验证回放期间写入的命令在下一轮完整执行且不重复回放。
+    /// </summary>
     [Fact]
     public void A5_CommandWrittenDuringPlayback_SurvivesToNextRound()
     {
@@ -215,28 +260,51 @@ public sealed class P1FixRegressionTests
         // 本轮回放：销毁 + 监听器写入新命令（被冻结保护）
         world.PlaybackRecordedCommands();
         Assert.Equal(0, world.GetEntityCount());
+        Assert.False(world.IsAlive(entity));
 
-        // 下一轮回放：监听器写入的命令执行
+        // 下一轮回放：监听器写入的命令及组件数据完整执行
         world.PlaybackRecordedCommands();
         Assert.Equal(1, world.GetEntityCount());
+        var rows = world.Query<TestPosition>().GetEnumerator();
+        Assert.True(rows.MoveNext());
+        rows.Current.Deconstruct(out RefRW<TestPosition> position, out Entity spawned);
+        Assert.Equal(99f, position.Value.X);
+        Assert.False(rows.MoveNext());
 
-        // 再一轮：已回放的旧段不得重复执行（否则会再次创建实体）
+        // 再一轮：旧命令不再执行，已创建实体及数据不变
         world.PlaybackRecordedCommands();
         Assert.Equal(1, world.GetEntityCount());
+        Assert.False(world.IsAlive(entity));
+        Assert.True(world.IsAlive(spawned));
+        Assert.Equal(99f, world.GetComponent<TestPosition>(spawned).X);
     }
 
-    // A6：更新期间禁止注册系统与 Stop/DestroySystems。
+    /// <summary>
+    /// 保存更新期间各生命周期重入操作的异常。
+    /// </summary>
     private static class A6State
     {
         public static Exception? RegistrationException;
         public static Exception? StopException;
+
+        /// <summary>
+        /// 销毁系统操作触发的异常。
+        /// </summary>
+        public static Exception? DestroyException;
     }
 
+    /// <summary>
+    /// 验证系统更新中的生命周期重入保护。
+    /// </summary>
     private struct ReentrantGuardSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext) { }
         public void OnStart() { }
 
+        /// <summary>
+        /// 尝试更新期间禁止的注册、停止及销毁系统操作并记录异常。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
             var world = updateContext.CurrentWorld;
@@ -257,17 +325,30 @@ public sealed class P1FixRegressionTests
             {
                 A6State.StopException = ex;
             }
+
+            try
+            {
+                world.DestroySystems();
+            }
+            catch (Exception ex)
+            {
+                A6State.DestroyException = ex;
+            }
         }
 
         public void OnStop() { }
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 验证更新期间注册、停止和销毁系统均被拒绝。
+    /// </summary>
     [Fact]
-    public void A6_UpdateInProgress_RegistrationAndStop_Throw()
+    public void A6_UpdateInProgress_RegistrationStopAndDestroy_Throw()
     {
         A6State.RegistrationException = null;
         A6State.StopException = null;
+        A6State.DestroyException = null;
 
         using var world = new World();
         world.AddDefaultFrameSystem<ReentrantGuardSystem>();
@@ -278,17 +359,58 @@ public sealed class P1FixRegressionTests
 
         Assert.IsType<InvalidOperationException>(A6State.RegistrationException);
         Assert.IsType<InvalidOperationException>(A6State.StopException);
+        Assert.IsType<InvalidOperationException>(A6State.DestroyException);
 
         world.StopSystems();
         world.DestroySystems();
     }
 
-    // A6：OnStart 中途抛异常后重试，已启动的系统不重复 OnStart。
+    /// <summary>
+    /// 保存系统启动失败重试期间的调用次数。
+    /// </summary>
     private static class OnStartState
     {
         public static int OnStartCalls;
         public static int OnUpdateCalls;
         public static bool FailFirst;
+
+        /// <summary>
+        /// 在失败系统之前成功启动的系统的启动次数。
+        /// </summary>
+        public static int SuccessfulStartCalls;
+    }
+
+    /// <summary>
+    /// 在首次启动时即成功的系统。
+    /// </summary>
+    private struct SuccessfulStartSystem : ISystem
+    {
+        /// <summary>
+        /// 创建系统。
+        /// </summary>
+        /// <param name="createContext">系统创建上下文。</param>
+        public void OnCreate(ref SystemCreateContext createContext) { }
+
+        /// <summary>
+        /// 记录成功启动次数。
+        /// </summary>
+        public void OnStart() => OnStartState.SuccessfulStartCalls++;
+
+        /// <summary>
+        /// 更新系统。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
+        public void OnUpdate(ref SystemUpdateContext updateContext) { }
+
+        /// <summary>
+        /// 停止系统。
+        /// </summary>
+        public void OnStop() { }
+
+        /// <summary>
+        /// 销毁系统。
+        /// </summary>
+        public void OnDestroy() { }
     }
 
     private struct FlakyStartSystem : ISystem
@@ -310,23 +432,30 @@ public sealed class P1FixRegressionTests
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 验证系统启动中途失败后，只重试未成功启动的系统。
+    /// </summary>
     [Fact]
     public void A6_OnStartFailure_RetryDoesNotRestartAlreadyStarted()
     {
         OnStartState.OnStartCalls = 0;
         OnStartState.OnUpdateCalls = 0;
+        OnStartState.SuccessfulStartCalls = 0;
         OnStartState.FailFirst = true;
 
         using var world = new World();
+        world.AddDefaultFrameSystem<SuccessfulStartSystem>();
         world.AddDefaultFrameSystem<FlakyStartSystem>();
         world.InitializeSystems();
 
         Assert.Throws<InvalidOperationException>(() => world.StartSystems());
         Assert.Equal(1, OnStartState.OnStartCalls);
+        Assert.Equal(1, OnStartState.SuccessfulStartCalls);
 
-        world.StartSystems(); // 重试：失败的系统再次 OnStart，且只调用一次
+        world.StartSystems();
 
         Assert.Equal(2, OnStartState.OnStartCalls);
+        Assert.Equal(1, OnStartState.SuccessfulStartCalls);
 
         world.Update(1f / 60f);
         Assert.True(OnStartState.OnUpdateCalls > 0);

@@ -41,6 +41,9 @@ public sealed class WorldEntityTests
         Assert.Equal(20f, read.Y);
     }
 
+    /// <summary>
+    /// 验证两个组件的初始数据均能完整读取。
+    /// </summary>
     [Fact]
     public void CreateEntity_TwoComponents_BothReadable()
     {
@@ -52,34 +55,51 @@ public sealed class WorldEntityTests
         var p = world.GetComponent<TestPosition>(e);
         var v = world.GetComponent<TestVelocity>(e);
         Assert.Equal(3f, p.X);
+        Assert.Equal(4f, p.Y);
+        Assert.Equal(1f, v.Dx);
         Assert.Equal(-1f, v.Dy);
     }
 
+    /// <summary>
+    /// 验证新增组件触发原型迁移后仍保留原有组件数据。
+    /// </summary>
     [Fact]
     public void AddComponent_MigratesArchetype()
     {
         using var world = new World();
-        var e = world.CreateEntity(new TestPosition { X = 1, Y = 1 });
+        var e = world.CreateEntity(new TestPosition { X = 1, Y = 4 });
         world.AddComponent(e, new TestVelocity { Dx = 2, Dy = 3 });
 
-        Assert.True(world.EManager.IsAlive(e));
+        Assert.True(world.IsAlive(e));
+        Assert.Equal(1, world.GetEntityCount());
+        var p = world.GetComponent<TestPosition>(e);
         var v = world.GetComponent<TestVelocity>(e);
+        Assert.Equal(1f, p.X);
+        Assert.Equal(4f, p.Y);
         Assert.Equal(2f, v.Dx);
+        Assert.Equal(3f, v.Dy);
     }
 
+    /// <summary>
+    /// 验证移除组件后其不再匹配查询，同时保留其余组件数据。
+    /// </summary>
     [Fact]
     public void RemoveComponent_DropsComponent()
     {
         using var world = new World();
         var e = world.CreateEntity(
-            new TestPosition { X = 0, Y = 0 },
+            new TestPosition { X = 5, Y = 9 },
             new TestVelocity { Dx = 1, Dy = 0 });
-
         world.RemoveComponent<TestVelocity>(e);
 
-        var q = world.Query<TestPosition>();
-        Assert.Equal(1, q.Count);
-        _ = world.GetComponent<TestPosition>(e);
+        Assert.True(world.IsAlive(e));
+        Assert.Equal(1, world.GetEntityCount());
+        Assert.Equal(1, world.Query<TestPosition>().Count);
+        Assert.Equal(0, world.Query<TestVelocity>().Count);
+        Assert.False(world.GetEntityComponentOperation(e).HasComponent<TestVelocity>());
+        var position = world.GetComponent<TestPosition>(e);
+        Assert.Equal(5f, position.X);
+        Assert.Equal(9f, position.Y);
     }
 
     [Fact]

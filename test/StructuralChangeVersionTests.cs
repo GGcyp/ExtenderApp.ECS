@@ -11,6 +11,11 @@ namespace ECSTest;
 /// </summary>
 public sealed class StructuralChangeVersionTests
 {
+    /// <summary>
+    /// 读取当前世界的结构版本。
+    /// </summary>
+    /// <param name="world">需要读取结构版本的世界。</param>
+    /// <returns>当前世界结构版本。</returns>
     private static ulong Version(World world) => world.SVManager.StructureVersion;
 
     [Fact]
@@ -108,6 +113,50 @@ public sealed class StructuralChangeVersionTests
         world.RemoveComponent<TestPosition>(entity);
 
         Assert.Equal(before + 1, Version(world));
+    }
+
+    /// <summary>
+    /// 验证新增和移除关系类型触发结构迁移及版本递增。
+    /// </summary>
+    [Fact]
+    public void AddAndRemoveRelationType_IncrementsVersion()
+    {
+        using var world = new World();
+        var source = world.CreateEntity(new TestPosition());
+        var target = world.CreateEntity();
+        ulong before = Version(world);
+
+        world.AddRelation<TestChildOf>(source, target);
+
+        Assert.Equal(before + 1, Version(world));
+
+        world.RemoveRelation<TestChildOf>(source);
+
+        Assert.Equal(before + 2, Version(world));
+    }
+
+    /// <summary>
+    /// 验证改写同一关系类型的目标及重复写入不改变世界结构版本。
+    /// </summary>
+    [Fact]
+    public void SetExistingRelationTarget_DoesNotIncrementVersion()
+    {
+        using var world = new World();
+        var source = world.CreateEntity(new TestPosition());
+        var initialTarget = world.CreateEntity();
+        var newTarget = world.CreateEntity();
+        world.AddRelation<TestChildOf>(source, initialTarget);
+        ulong before = Version(world);
+
+        world.AddRelation<TestChildOf>(source, newTarget);
+
+        Assert.Equal(before, Version(world));
+        Assert.True(world.TryGetRelationTarget<TestChildOf>(source, out var target));
+        Assert.Equal(newTarget, target);
+
+        world.AddRelation<TestChildOf>(source, newTarget);
+
+        Assert.Equal(before, Version(world));
     }
 
     [Fact]

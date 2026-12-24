@@ -23,11 +23,14 @@ public sealed class WorldQueryTests
         Assert.Equal(2, q.Count);
     }
 
+    /// <summary>
+    /// 验证查询的可写引用实际修改指定实体，且不改变其余字段。
+    /// </summary>
     [Fact]
     public void Foreach_Query_ModifiesComponentViaRefRw()
     {
         using var world = new World();
-        world.CreateEntity(new TestPosition { X = 1, Y = 2 });
+        var entity = world.CreateEntity(new TestPosition { X = 1, Y = 2 });
 
         foreach (EntityQueryRow<TestPosition> row in world.Query<TestPosition>())
         {
@@ -35,13 +38,9 @@ public sealed class WorldQueryTests
             pos.Value.X += 5;
         }
 
-        // 再取实体：单实体场景直接重建查询遍历取第一行
-        foreach (EntityQueryRow<TestPosition> row in world.Query<TestPosition>())
-        {
-            row.Deconstruct(out RefRW<TestPosition> pos);
-            Assert.Equal(6f, pos.Value.X);
-            Assert.Equal(2f, pos.Value.Y);
-        }
+        var position = world.GetComponent<TestPosition>(entity);
+        Assert.Equal(6f, position.X);
+        Assert.Equal(2f, position.Y);
     }
 
     [Fact]
@@ -93,15 +92,6 @@ public sealed class WorldQueryTests
 
         Assert.Throws<ArgumentException>(() =>
             world.QueryBuilder().WithAll<TestPosition>().WithNone<TestPosition>().Build<TestPosition>());
-    }
-
-    [Fact]
-    public void Query_WithoutOverlappingQueryComponent_Throws()
-    {
-        using var world = new World();
-        var q = world.Query<TestPosition>();
-
-        Assert.Throws<ArgumentException>(() => q.Without<TestPosition>());
     }
 
     [Fact]

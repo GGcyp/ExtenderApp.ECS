@@ -38,6 +38,9 @@ public sealed class FixRegressionTests
         Assert.Equal(1, world.Query<TestVelocity>().Count);
     }
 
+    /// <summary>
+    /// 验证命令缓冲移除全部普通组件后仍保留正向和反向关系。
+    /// </summary>
     [Fact]
     public void CommandBuffer_ComponentCommands_PreserveRelations()
     {
@@ -67,11 +70,24 @@ public sealed class FixRegressionTests
 
         // RemoveComponent 至组件清空：迁移到纯关系 Archetype，关系仍保留
         world.CommandBuffer.RemoveComponent<TestVelocity>(child);
+        world.CommandBuffer.RemoveComponent<TestTag>(child);
         world.PlaybackRecordedCommands();
+        Assert.True(world.EManager.TryGetArchetype(child, out var archetype, out _));
+        Assert.NotNull(archetype);
+        Assert.True(archetype.ComponentMask.IsEmpty);
         Assert.True(world.TryGetRelationTarget<TestChildOf>(child, out target));
         Assert.Equal(parent, target);
+
+        var incoming = world.GetIncomingRelations(parent);
+        Assert.True(incoming.MoveNext());
+        Assert.Equal(child, incoming.Current.Source);
+        Assert.True(incoming.Current.Relations.On<TestChildOf>());
+        Assert.False(incoming.MoveNext());
     }
 
+    /// <summary>
+    /// 验证版本快照后只枚举发生变化的块中的新实体及其数据。
+    /// </summary>
     [Fact]
     public void SkipUnchanged_IteratesOnlyRowsTouchedAfterSnapshot()
     {
@@ -87,19 +103,19 @@ public sealed class FixRegressionTests
         var query = world.Query<TestPosition>().SkipUnchanged();
 
         // 快照之后新增的实体落在新段（新块），应被遍历到；旧段未再触碰，应被跳过
-        world.CreateEntity(new TestPosition { X = 3, Y = 0 });
-        world.CreateEntity(new TestPosition { X = 4, Y = 0 });
+        var first = world.CreateEntity(new TestPosition { X = 30, Y = 0 });
+        var second = world.CreateEntity(new TestPosition { X = 40, Y = 0 });
 
-        var found = new List<float>();
+        var found = new List<(Entity Entity, float X)>();
         foreach (var row in query)
         {
-            row.Deconstruct(out RefRW<TestPosition> pos);
-            found.Add(pos.Value.X);
+            row.Deconstruct(out RefRW<TestPosition> pos, out Entity entity);
+            found.Add((entity, pos.Value.X));
         }
 
         Assert.Equal(2, found.Count);
-        Assert.Contains(3f, found);
-        Assert.Contains(4f, found);
+        Assert.Contains((first, 30f), found);
+        Assert.Contains((second, 40f), found);
     }
 
     [Fact]

@@ -11,7 +11,7 @@ namespace ECSTest;
 
 /// <summary>
 /// 作业屏障（前置依赖）测试：声明依赖屏障的主线程系统，在其运行前框架会等待该屏障上的并行作业全部完成。
-/// 并行作业执行时短暂休眠以放大竞态窗口——若无屏障等待，读取系统几乎必然读到未完成数据。
+/// 显式启用异步提交，验证指定屏障完成后方可读取作业结果，以及无关屏障不阻塞消费者。
 /// </summary>
 public sealed class WorldSystemBarrierTests
 {
@@ -20,8 +20,15 @@ public sealed class WorldSystemBarrierTests
     {
     }
 
-    /// <summary>每个测试创建的实体数量：足够大，让并行作业有可观执行时间，避免“作业瞬间完成”掩盖竞态。</summary>
-    private const int EntityCount = 200000;
+    /// <summary>
+    /// 常规屏障测试的实体数量，覆盖多个原型分块。
+    /// </summary>
+    private const int EntityCount = 5000;
+
+    /// <summary>
+    /// 快屏障消费者用于释放慢作业的信号。
+    /// </summary>
+    private static ManualResetEventSlim? releaseSlowJob;
 
     /// <summary>第二个屏障标记类型。</summary>
     private struct AudioBarrier
@@ -53,12 +60,16 @@ public sealed class WorldSystemBarrierTests
     {
     }
 
-    /// <summary>上界测试：慢作业屏障（sleep 300ms）。</summary>
+    /// <summary>
+    /// 无关的慢作业屏障。
+    /// </summary>
     private struct SlowBarrier
     {
     }
 
-    /// <summary>上界测试：快作业屏障（sleep 20ms）。</summary>
+    /// <summary>
+    /// 消费者依赖的快作业屏障。
+    /// </summary>
     private struct FastBarrier
     {
     }
@@ -336,27 +347,61 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>上界测试：慢作业（sleep 300ms），把 X 加 1。</summary>
+    /// <summary>
+    /// 等待快屏障消费者释放后才完成的慢作业。
+    /// </summary>
     private struct SlowJob : IParallelSystem
     {
+        /// <summary>
+        /// 控制慢作业完成的信号。
+        /// </summary>
+        private readonly ManualResetEventSlim _release;
+
+        /// <summary>
+        /// 记录慢作业已完成的次数。
+        /// </summary>
+        public static int Completed;
+
+        /// <summary>
+        /// 绑定控制慢作业完成的信号。
+        /// </summary>
+        /// <param name="release">释放慢作业的信号。</param>
+        public SlowJob(ManualResetEventSlim release) => _release = release;
+
+        /// <summary>
+        /// 等待快屏障消费者释放信号并更新 X。
+        /// </summary>
+        /// <param name="queryResult">待处理的实体查询结果。</param>
+        /// <param name="updateContext">作业更新上下文。</param>
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
-            Thread.Sleep(300);
+            if (!_release.Wait(TimeSpan.FromSeconds(5)))
+                throw new TimeoutException("快屏障消费者未运行，慢作业无法完成。");
+
             queryResult.ForEach((ref TestPosition position) => position.X += 1f);
+            Interlocked.Increment(ref Completed);
         }
     }
 
-    /// <summary>上界测试：快作业（sleep 20ms），把 Y 加 1。</summary>
+    /// <summary>
+    /// 独立更新 Y 的快作业。
+    /// </summary>
     private struct FastJob : IParallelSystem
     {
+        /// <summary>
+        /// 更新所有匹配实体的 Y。
+        /// </summary>
+        /// <param name="queryResult">待处理的实体查询结果。</param>
+        /// <param name="updateContext">作业更新上下文。</param>
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
-            Thread.Sleep(20);
             queryResult.ForEach((ref TestPosition position) => position.Y += 1f);
         }
     }
 
-    /// <summary>上界测试提交系统：先提交慢作业到 SlowBarrier，再提交快作业到 FastBarrier。</summary>
+    /// <summary>
+    /// 依次提交慢作业与快作业的系统。
+    /// </summary>
     private struct SubmitSlowThenFastSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext)
@@ -367,10 +412,13 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 提交需要独立等待的两个屏障作业。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<SlowJob, SlowBarrier>();
-            FastDependentReadSystem.SubmitTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            updateContext.AddParallelSystem<SlowJob, SlowBarrier>(new SlowJob(releaseSlowJob!));
             updateContext.AddParallelSystem<FastJob, FastBarrier>();
         }
 
@@ -383,13 +431,25 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>上界测试读取系统：依赖 FastBarrier，记录从快作业提交到本系统运行的耗时并观察 Y。</summary>
+    /// <summary>
+    /// 仅读取快屏障结果，并释放尚未完成的慢作业。
+    /// </summary>
     private struct FastDependentReadSystem : ISystem
     {
-        public static long SubmitTimestamp;
+        /// <summary>
+        /// 记录消费者运行次数。
+        /// </summary>
         public static int Runs;
-        public static double ElapsedMs;
+
+        /// <summary>
+        /// 记录消费者观察到的 Y 最小值。
+        /// </summary>
         public static int ObservedMinY;
+
+        /// <summary>
+        /// 记录消费者运行时慢作业的完成次数。
+        /// </summary>
+        public static int ObservedSlowCompleted;
 
         public void OnCreate(ref SystemCreateContext createContext)
         {
@@ -399,11 +459,22 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 读取快作业结果并记录慢作业是否已完成。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            Runs++;
-            ElapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - SubmitTimestamp) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            ObservedMinY = QueryMinXY(ref updateContext).MinY;
+            try
+            {
+                Runs++;
+                ObservedSlowCompleted = Volatile.Read(ref SlowJob.Completed);
+                ObservedMinY = QueryMinXY(ref updateContext).MinY;
+            }
+            finally
+            {
+                releaseSlowJob!.Set();
+            }
         }
 
         public void OnStop()
@@ -422,7 +493,10 @@ public sealed class WorldSystemBarrierTests
     public void System_WithSingleBarrier_ObservesCompletedJob()
     {
         ReadAfterJobSystem.Runs = 0;
-        using var world = new World();
+        using var world = new World(new WorldOptions
+        {
+            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+        });
         world.AddDefaultFrameSystem<SubmitJobSystem>();
         world.AddDefaultFrameSystem<ReadAfterJobSystem, PhysicsBarrier>();
         world.InitializeSystems();
@@ -433,7 +507,7 @@ public sealed class WorldSystemBarrierTests
 
         world.Update(1f / 60f);
 
-        Assert.True(ReadAfterJobSystem.Runs > 0);
+        Assert.Equal(1, ReadAfterJobSystem.Runs);
         Assert.Equal(2, ReadAfterJobSystem.ObservedMinX);
 
         world.StopSystems();
@@ -447,7 +521,10 @@ public sealed class WorldSystemBarrierTests
     public void System_WithMultipleBarriers_ObservesAllCompletedJobs()
     {
         ReadAfterJobSystem.Runs = 0;
-        using var world = new World();
+        using var world = new World(new WorldOptions
+        {
+            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+        });
         world.AddDefaultFrameSystem<SubmitTwoJobsSystem>();
         world.AddDefaultFrameSystem<ReadAfterJobSystem, PhysicsBarrier, AudioBarrier>();
         world.InitializeSystems();
@@ -458,7 +535,7 @@ public sealed class WorldSystemBarrierTests
 
         world.Update(1f / 60f);
 
-        Assert.True(ReadAfterJobSystem.Runs > 0);
+        Assert.Equal(1, ReadAfterJobSystem.Runs);
         Assert.Equal(2, ReadAfterJobSystem.ObservedMinX);
         Assert.Equal(2, ReadAfterJobSystem.ObservedMinY);
 
@@ -473,14 +550,17 @@ public sealed class WorldSystemBarrierTests
     public void System_WithNeverSubmittedBarrier_StillRuns()
     {
         ReadAfterJobSystem.Runs = 0;
-        using var world = new World();
+        using var world = new World(new WorldOptions
+        {
+            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+        });
         world.AddDefaultFrameSystem<ReadAfterJobSystem, UnusedBarrier>();
         world.InitializeSystems();
         world.StartSystems();
 
         world.Update(1f / 60f);
 
-        Assert.True(ReadAfterJobSystem.Runs > 0);
+        Assert.Equal(1, ReadAfterJobSystem.Runs);
 
         world.StopSystems();
         world.DestroySystems();
@@ -498,7 +578,10 @@ public sealed class WorldSystemBarrierTests
         MiddleThreeSystem.Runs = 0;
         FinalChainReadSystem.Runs = 0;
 
-        using var world = new World();
+        using var world = new World(new WorldOptions
+        {
+            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+        });
         world.AddDefaultFrameSystem<SubmitFirstJobSystem>();
         world.AddDefaultFrameSystem<MiddleOneSystem, StageOneBarrier>();
         world.AddDefaultFrameSystem<MiddleTwoSystem, StageTwoBarrier>();
@@ -512,10 +595,10 @@ public sealed class WorldSystemBarrierTests
 
         world.Update(1f / 60f);
 
-        Assert.True(MiddleOneSystem.Runs > 0);
-        Assert.True(MiddleTwoSystem.Runs > 0);
-        Assert.True(MiddleThreeSystem.Runs > 0);
-        Assert.True(FinalChainReadSystem.Runs > 0);
+        Assert.Equal(1, MiddleOneSystem.Runs);
+        Assert.Equal(1, MiddleTwoSystem.Runs);
+        Assert.Equal(1, MiddleThreeSystem.Runs);
+        Assert.Equal(1, FinalChainReadSystem.Runs);
 
         Assert.Equal(2, MiddleOneSystem.ObservedMinX);
         Assert.Equal(3, MiddleTwoSystem.ObservedMinX);
@@ -528,37 +611,46 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 上界验证：等待 FastBarrier 不应退化为等待 SlowBarrier 的慢作业（sleep 300ms）。
-    /// 依赖 FastBarrier 的读取系统应在快作业完成（约 20ms+遍历）后即运行，远早于慢作业完成。
-    /// 前提：机器至少 2 个 worker（处理器数 &gt;= 3，见 Settings.MaxParallelProcessorCount），否则快作业排队在慢作业之后，
-    /// 时间断言无意义（此时仅验证数据正确性）。主线程等待时会协助执行目标屏障与无屏障作业，其他屏障的作业放回队尾。
+    /// 验证快屏障消费者不等待无关慢作业，且组结束前完成所有作业。
     /// </summary>
     [Fact]
     public void System_WaitingOnFastBarrier_DoesNotWaitForSlowBarrier()
     {
         FastDependentReadSystem.Runs = 0;
-        using var world = new World();
-        world.AddDefaultFrameSystem<SubmitSlowThenFastSystem>();
-        world.AddDefaultFrameSystem<FastDependentReadSystem, FastBarrier>();
-        world.InitializeSystems();
-        world.StartSystems();
-
-        for (int i = 0; i < 5000; i++)
-            world.CreateEntity(new TestPosition { X = 1f, Y = 1f });
-
-        world.Update(1f / 60f);
-
-        Assert.True(FastDependentReadSystem.Runs > 0);
-        Assert.Equal(2, FastDependentReadSystem.ObservedMinY);
-
-        if (Environment.ProcessorCount >= 3)
+        FastDependentReadSystem.ObservedMinY = 0;
+        FastDependentReadSystem.ObservedSlowCompleted = -1;
+        SlowJob.Completed = 0;
+        using var release = new ManualResetEventSlim();
+        using var world = new World(new WorldOptions
         {
-            Assert.True(
-                FastDependentReadSystem.ElapsedMs < 150,
-                $"等待 FastBarrier 耗时 {FastDependentReadSystem.ElapsedMs:F0}ms，疑似退化为等待了慢屏障（300ms）。");
-        }
+            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            JobTimeoutMs = 15000,
+        });
+        releaseSlowJob = release;
 
-        world.StopSystems();
-        world.DestroySystems();
+        try
+        {
+            world.AddDefaultFrameSystem<SubmitSlowThenFastSystem>();
+            world.AddDefaultFrameSystem<FastDependentReadSystem, FastBarrier>();
+            world.InitializeSystems();
+            world.StartSystems();
+            var entity = world.CreateEntity(new TestPosition { X = 1f, Y = 1f });
+
+            world.Update(1f / 60f);
+
+            Assert.Equal(1, FastDependentReadSystem.Runs);
+            Assert.Equal(2, FastDependentReadSystem.ObservedMinY);
+            Assert.Equal(0, FastDependentReadSystem.ObservedSlowCompleted);
+            Assert.Equal(1, SlowJob.Completed);
+            Assert.Equal(2f, world.GetComponent<TestPosition>(entity).X);
+
+            world.StopSystems();
+            world.DestroySystems();
+        }
+        finally
+        {
+            release.Set();
+            releaseSlowJob = null;
+        }
     }
 }

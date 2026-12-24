@@ -283,6 +283,19 @@ namespace ExtenderApp.ECS.Entities
         internal IncomingRelationEnumerator GetIncomingRelations(Entity target) => new(GetIncoming(target));
 
         /// <summary>
+        /// 枚举来源实体指向的全部关系及其目标。
+        /// </summary>
+        /// <param name="source">关系来源实体。</param>
+        /// <returns>正向关系枚举器；来源无有效关系时为空。</returns>
+        internal OutgoingRelationEnumerator GetOutgoingRelations(Entity source)
+        {
+            if (!TryGetArchetype(source, out var archetype, out int index) || archetype is null)
+                return default;
+
+            return new(archetype, index);
+        }
+
+        /// <summary>
         /// 枚举至少有一种关系指向目标的实体。
         /// </summary>
         internal ChildrenEntityEnumerator GetChildren(Entity target) => new(GetIncoming(target));

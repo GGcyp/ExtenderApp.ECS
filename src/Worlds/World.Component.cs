@@ -162,24 +162,15 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
-        /// 尝试新增一个世界组件（若已存在则返回 false）。
+        /// 添加指定类型的世界组件，已存在时覆盖原值。
         /// </summary>
-        /// <param name="value">要添加的世界组件值（按 in 传递以避免不必要拷贝）。</param>
-        public bool TryAddWorldComponent<T>(in T value)
-        {
-            ThrowIfStructuralChangeForbidden();
-            return WCManager.TryAddComponent(value);
-        }
-
-        /// <summary>
-        /// 新增一个世界组件；若已存在则抛出异常。
-        /// </summary>
-        /// <param name="value">要添加的世界组件值（按 in 传递以避免不必要拷贝）。</param>
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <param name="value">要写入的世界组件值。</param>
         public void AddWorldComponent<T>(in T value)
         {
             ThrowIfStructuralChangeForbidden();
             if (!WCManager.TryAddComponent(value))
-                throw new InvalidOperationException($"World component of type {typeof(T)} already exists.");
+                throw new InvalidOperationException($"无法写入世界组件 {typeof(T)}。");
         }
 
         /// <summary>
@@ -232,12 +223,6 @@ namespace ExtenderApp.ECS
         /// </summary>
         [Obsolete("请改用 RemoveWorldComponent。")]
         public bool RemoveSharedComponent<T>() => RemoveWorldComponent<T>();
-
-        /// <summary>
-        /// 已废弃：请使用 <see cref="TryAddWorldComponent{T}(in T)" />。
-        /// </summary>
-        [Obsolete("请改用 TryAddWorldComponent。")]
-        public bool TryAddSharedComponent<T>(in T value) => TryAddWorldComponent(value);
 
         /// <summary>
         /// 已废弃：请使用 <see cref="AddWorldComponent{T}(in T)" />。

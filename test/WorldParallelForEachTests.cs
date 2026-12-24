@@ -2,7 +2,6 @@ using System.Threading;
 using ECSTest.Components;
 using ExtenderApp.ECS;
 using ExtenderApp.ECS.Abstract;
-using ExtenderApp.ECS.Accessors;
 using ExtenderApp.ECS.Queries;
 using ExtenderApp.ECS.Systems;
 using ExtenderApp.ECS.Systems.Parallels;
@@ -25,15 +24,24 @@ public sealed class WorldParallelForEachTests
     /// <summary>混合实体与组件参数的委托（泛型 ForEach 无法从 lambda 推断，需显式委托类型）。</summary>
     private delegate void TwoComponentWithEntityJob(Entity entity, ref TestPosition position, ref TestVelocity velocity);
 
-    /// <summary>双组件系统：X 加速度、Y 加 1、速度加 1；实体参数用于计数。</summary>
+    /// <summary>
+    /// 通过实体标识校验组件对应关系并更新位置和速度。
+    /// </summary>
     private struct TwoComponentJob : IParallelSystem
     {
         public static int EntityRuns;
 
+        /// <summary>
+        /// 验证实体对应的组件并写入更新数据。
+        /// </summary>
+        /// <param name="queryResult">待处理的实体查询结果。</param>
+        /// <param name="updateContext">作业更新上下文。</param>
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
             queryResult.ForEach<TwoComponentWithEntityJob>((Entity entity, ref TestPosition position, ref TestVelocity velocity) =>
             {
+                Assert.Equal(2f * entity.Id, position.X);
+                Assert.Equal(entity.Id + 2f, velocity.Dx);
                 position.X += velocity.Dx;
                 position.Y += 1f;
                 velocity.Dx += 1f;
@@ -67,6 +75,9 @@ public sealed class WorldParallelForEachTests
         }
     }
 
+    /// <summary>
+    /// 验证并行遍历准确且仅更新每个实体一次。
+    /// </summary>
     [Fact]
     public void ParallelForEach_TwoComponentsWithEntity_UpdatesAllEntities()
     {
@@ -76,28 +87,30 @@ public sealed class WorldParallelForEachTests
         world.InitializeSystems();
         world.StartSystems();
 
-        for (int i = 0; i < EntityCount; i++)
-            world.CreateEntity(new TestPosition { X = 1f, Y = 0f }, new TestVelocity { Dx = 2f, Dy = 0f });
+        var entities = new Entity[EntityCount];
+        for (int i = 0; i < entities.Length; i++)
+        {
+            var entity = world.CreateEntity(new TestPosition(), new TestVelocity());
+            entities[i] = entity;
+            world.SetComponent(entity, new TestPosition { X = 2f * entity.Id, Y = -entity.Id });
+            world.SetComponent(entity, new TestVelocity { Dx = entity.Id + 2f, Dy = -entity.Id });
+        }
 
         world.Update(1f / 60f);
 
         Assert.Equal(EntityCount, TwoComponentJob.EntityRuns);
+        Assert.Equal(EntityCount, world.GetEntityCount());
 
-        // 主线程校验全部实体结果
-        float minX = float.MaxValue;
-        float minY = float.MaxValue;
-        float maxSpeed = float.MinValue;
-        foreach (var row in world.Query<TestPosition, TestVelocity>())
+        for (int i = 0; i < entities.Length; i++)
         {
-            row.Deconstruct(out RefRW<TestPosition> position, out RefRW<TestVelocity> velocity);
-            minX = MathF.Min(minX, position.Value.X);
-            minY = MathF.Min(minY, position.Value.Y);
-            maxSpeed = MathF.Max(maxSpeed, velocity.Value.Dx);
+            var position = world.GetComponent<TestPosition>(entities[i]);
+            var velocity = world.GetComponent<TestVelocity>(entities[i]);
+            int id = entities[i].Id;
+            Assert.Equal(3f * id + 2f, position.X);
+            Assert.Equal(1f - id, position.Y);
+            Assert.Equal(id + 3f, velocity.Dx);
+            Assert.Equal(-(float)id, velocity.Dy);
         }
-
-        Assert.Equal(3f, minX);
-        Assert.Equal(1f, minY);
-        Assert.Equal(3f, maxSpeed);
 
         world.StopSystems();
         world.DestroySystems();

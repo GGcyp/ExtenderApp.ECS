@@ -356,6 +356,9 @@ public sealed class WorldRelationTests
         Assert.Equal(parent, target);
     }
 
+    /// <summary>
+    /// 验证销毁一半源实体后，反查准确返回其余存活实体且不重复。
+    /// </summary>
     [Fact]
     public void GetEntitiesWithRelation_QueryThenDestroyHalf_QueryShrinks()
     {
@@ -373,43 +376,51 @@ public sealed class WorldRelationTests
         var snapshot = new List<Entity>();
         foreach (var entity in world.GetEntitiesWithRelation<TestChildOf>(parent))
             snapshot.Add(entity);
-        Assert.Equal(count, snapshot.Count);
+        Assert.Equal(children.OrderBy(entity => entity.Id), snapshot.OrderBy(entity => entity.Id));
 
         for (int i = 0; i < count / 2; i++)
+        {
             world.DestroyEntity(snapshot[i]);
+            Assert.False(world.IsAlive(snapshot[i]));
+        }
 
-        int remaining = 0;
+        var remaining = new List<Entity>();
         foreach (var entity in world.GetEntitiesWithRelation<TestChildOf>(parent))
         {
-            remaining++;
-            Assert.DoesNotContain(entity, snapshot.Take(count / 2));
+            Assert.True(world.IsAlive(entity));
+            remaining.Add(entity);
         }
-        Assert.Equal(count / 2, remaining);
+        Assert.Equal(snapshot.Skip(count / 2).OrderBy(entity => entity.Id),
+            remaining.OrderBy(entity => entity.Id));
     }
 
+    /// <summary>
+    /// 验证全部已创建源实体均被准确反查并销毁，随后反查为空。
+    /// </summary>
     [Fact]
     public void GetEntitiesWithRelation_DestroyAllQueried_EmptyResult()
     {
         using var world = new World();
         var parent = world.CreateEntity();
         const int count = 500;
+        var children = new Entity[count];
         for (int i = 0; i < count; i++)
         {
-            var child = world.CreateEntity();
-            world.AddRelation<TestChildOf>(child, parent);
+            children[i] = world.CreateEntity();
+            world.AddRelation<TestChildOf>(children[i], parent);
         }
 
         var snapshot = new List<Entity>();
         foreach (var entity in world.GetEntitiesWithRelation<TestChildOf>(parent))
             snapshot.Add(entity);
+        Assert.Equal(children.OrderBy(entity => entity.Id), snapshot.OrderBy(entity => entity.Id));
 
         foreach (var entity in snapshot)
             world.DestroyEntity(entity);
 
-        int remaining = 0;
-        foreach (var entity in world.GetEntitiesWithRelation<TestChildOf>(parent))
-            remaining++;
-        Assert.Equal(0, remaining);
+        Assert.All(children, child => Assert.False(world.IsAlive(child)));
+        Assert.True(world.IsAlive(parent));
+        Assert.False(world.GetEntitiesWithRelation<TestChildOf>(parent).MoveNext());
     }
 
     [Fact]
@@ -463,6 +474,194 @@ public sealed class WorldRelationTests
         Assert.False(world.GetEntitiesWithAllRelations(RelationMask.Empty, target).MoveNext());
     }
 
+    /// <summary>
+    /// 验证正向查询枚举同一来源的每种关系，并区分同原型的不同行。
+    /// </summary>
+    [Fact]
+    public void GetOutgoingRelations_ReadsAllTypesFromSourceRow()
+    {
+        using var world = new World();
+        var first = world.CreateEntity();
+        var second = world.CreateEntity();
+        var target = world.CreateEntity();
+        var other = world.CreateEntity();
+
+        world.AddRelation<TestChildOf>(first, target);
+        world.AddRelation<TestOwnedBy>(first, target);
+        world.AddRelation<TestChildOf>(second, other);
+        world.AddRelation<TestOwnedBy>(second, target);
+
+        int count = 0;
+        RelationMask seen = default;
+        foreach (var (relationType, relationTarget) in world.GetOutgoingRelations(first))
+        {
+            Assert.True(relationType == RelationType.Create<TestChildOf>() ||
+                relationType == RelationType.Create<TestOwnedBy>());
+            Assert.False(seen.On(relationType));
+            seen.Add(relationType);
+            Assert.Equal(target, relationTarget);
+            count++;
+        }
+        Assert.True(seen.On<TestChildOf>());
+        Assert.True(seen.On<TestOwnedBy>());
+        Assert.Equal(2, count);
+
+        var context = new SystemUpdateContext(world.WCManager, world.EQManager, world.CommandBuffer,
+            world.PJManager, world.EManager, world, 0f, 0d, 0UL);
+
+        count = 0;
+        seen = default;
+        foreach (var (relationType, relationTarget) in context.GetOutgoingRelations(second))
+        {
+            Assert.True(relationType == RelationType.Create<TestChildOf>() ||
+                relationType == RelationType.Create<TestOwnedBy>());
+            Assert.False(seen.On(relationType));
+            seen.Add(relationType);
+            Assert.Equal(relationType == RelationType.Create<TestChildOf>() ? other : target,
+                relationTarget);
+            count++;
+        }
+        Assert.True(seen.On<TestChildOf>());
+        Assert.True(seen.On<TestOwnedBy>());
+        Assert.Equal(2, count);
+        Assert.False(world.GetOutgoingRelations(target).MoveNext());
+        Assert.False(world.GetOutgoingRelations(default).MoveNext());
+    }
+
+    /// <summary>
+    /// 验证正向查询保留悬挂目标版本，并在关系移除后返回空结果。
+    /// </summary>
+    [Fact]
+    public void GetOutgoingRelations_PreservesDanglingTargetAndTracksRemoval()
+    {
+        using var world = new World();
+        var source = world.CreateEntity();
+        var target = world.CreateEntity();
+        world.RegisterRelation<RetainedRelation>(RelationTargetDestroyPolicy.KeepDangling);
+        world.AddRelation<RetainedRelation>(source, target);
+        world.DestroyEntity(target);
+        var replacement = world.CreateEntity();
+
+        Assert.Equal(target.Id, replacement.Id);
+        Assert.NotEqual(target.Version, replacement.Version);
+
+        var relations = world.GetOutgoingRelations(source);
+        Assert.True(relations.MoveNext());
+        Assert.Equal(RelationType.Create<RetainedRelation>(), relations.Current.RelationType);
+        Assert.Equal(target, relations.Current.Target);
+        Assert.False(relations.MoveNext());
+
+        world.RemoveRelation<RetainedRelation>(source);
+        Assert.False(world.GetOutgoingRelations(source).MoveNext());
+        world.DestroyEntity(source);
+        Assert.False(world.GetOutgoingRelations(source).MoveNext());
+    }
+
+    /// <summary>
+    /// 验证跨分块原型行的正向关系读取，以及原型迁移和关系改写后的正反查一致性。
+    /// </summary>
+    [Fact]
+    public void GetOutgoingRelations_TracksChunkRowsMigrationAndReverseIndex()
+    {
+        using var world = new World();
+        var target = world.CreateEntity();
+        var other = world.CreateEntity();
+        var newTarget = world.CreateEntity();
+        var sources = new Entity[Settings.GetNextArchetypeChunkSize(0) + 1];
+
+        for (int i = 0; i < sources.Length; i++)
+        {
+            var source = world.CreateEntity(new TestPosition { X = i, Y = i });
+            world.AddRelation<TestChildOf>(source, i % 2 == 0 ? target : other);
+            world.AddRelation<TestOwnedBy>(source, other);
+            sources[i] = source;
+        }
+
+        // 检查首个分块及下一分块各行，确保含普通组件的原型关系读取正确。
+        for (int i = 0; i < sources.Length; i++)
+        {
+            RelationMask seen = default;
+            foreach (var (type, relationTarget) in world.GetOutgoingRelations(sources[i]))
+            {
+                Assert.False(seen.On(type));
+                seen.Add(type);
+                if (type == RelationType.Create<TestChildOf>())
+                    Assert.Equal(i % 2 == 0 ? target : other, relationTarget);
+                else
+                {
+                    Assert.Equal(RelationType.Create<TestOwnedBy>(), type);
+                    Assert.Equal(other, relationTarget);
+                }
+            }
+            Assert.True(seen.On<TestChildOf>());
+            Assert.True(seen.On<TestOwnedBy>());
+            Assert.Equal(2, seen.RelationCount);
+        }
+
+        // 先迁移首行使末行可能挪位，再改写末行的关系。
+        world.RemoveComponent<TestPosition>(sources[0]);
+        var last = sources[^1];
+        world.AddRelation<TestChildOf>(last, newTarget);
+        world.RemoveRelation<TestOwnedBy>(last);
+
+        var outgoing = world.GetOutgoingRelations(last);
+        Assert.True(outgoing.MoveNext());
+        Assert.Equal(RelationType.Create<TestChildOf>(), outgoing.Current.RelationType);
+        Assert.Equal(newTarget, outgoing.Current.Target);
+        Assert.False(outgoing.MoveNext());
+
+        var incoming = world.GetIncomingRelations(newTarget);
+        Assert.True(incoming.MoveNext());
+        Assert.Equal(last, incoming.Current.Source);
+        Assert.True(incoming.Current.Relations.On<TestChildOf>());
+        Assert.Equal(1, incoming.Current.Relations.RelationCount);
+        Assert.False(incoming.MoveNext());
+        Assert.False(world.TryGetRelations(last, target, out _));
+        Assert.False(world.TryGetRelations(last, other, out _));
+        foreach (var (source, _) in world.GetIncomingRelations(target))
+            Assert.NotEqual(last, source);
+        foreach (var (source, _) in world.GetIncomingRelations(other))
+            Assert.NotEqual(last, source);
+    }
+
+    /// <summary>
+    /// 验证来源实体编号复用时正向枚举不会读取新实体，且枚举器副本拥有独立进度。
+    /// </summary>
+    [Fact]
+    public void GetOutgoingRelations_RejectsReusedSourceAndCopiesCursor()
+    {
+        using var world = new World();
+        var source = world.CreateEntity();
+        var target = world.CreateEntity();
+        var other = world.CreateEntity();
+
+        world.AddRelation<TestChildOf>(source, target);
+        world.DestroyEntity(source);
+        var replacement = world.CreateEntity();
+        Assert.Equal(source.Id, replacement.Id);
+        Assert.NotEqual(source.Version, replacement.Version);
+
+        world.AddRelation<TestChildOf>(replacement, target);
+        world.AddRelation<TestOwnedBy>(replacement, other);
+
+        Assert.False(world.GetOutgoingRelations(source).MoveNext());
+        var first = world.GetOutgoingRelations(replacement);
+        var second = first.GetEnumerator();
+        Assert.True(first.MoveNext());
+        var firstItem = first.Current;
+        Assert.True(second.MoveNext());
+        Assert.Equal(firstItem, second.Current);
+        Assert.True(first.MoveNext());
+        Assert.NotEqual(firstItem.RelationType, first.Current.RelationType);
+        Assert.True(second.MoveNext());
+        Assert.Equal(first.Current, second.Current);
+        Assert.False(first.MoveNext());
+        Assert.False(second.MoveNext());
+    }
+
+    /// <summary>
+    /// 验证每个来源实体恰好出现一次，且返回其指向目标的全部关系掩码。
+    /// </summary>
     [Fact]
     public void GetIncomingRelations_ReturnsAllTypesForEachSource()
     {
@@ -476,15 +675,18 @@ public sealed class WorldRelationTests
         world.AddRelation<TestChildOf>(second, target);
         world.AddRelation<TestOwnedBy>(second, other);
 
-        int count = 0;
+        var seen = new HashSet<Entity>();
         foreach (var (source, relations) in world.GetIncomingRelations(target))
         {
             Assert.True(source == first || source == second);
+            Assert.True(seen.Add(source));
             Assert.True(relations.On<TestChildOf>());
             Assert.Equal(source == first, relations.On<TestOwnedBy>());
-            count++;
+            Assert.Equal(source == first ? 2 : 1, relations.RelationCount);
         }
-        Assert.Equal(2, count);
+        Assert.Equal(2, seen.Count);
+        Assert.Contains(first, seen);
+        Assert.Contains(second, seen);
         Assert.False(world.GetIncomingRelations(first).MoveNext());
     }
 

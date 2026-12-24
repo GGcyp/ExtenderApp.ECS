@@ -14,9 +14,25 @@ public sealed class P3BarrierHandleTests
 {
     private struct HandleBarrier { }
 
+    /// <summary>
+    /// 记录屏障句柄同步测试的目标与观测结果。
+    /// </summary>
     private static class HandleState
     {
+        /// <summary>
+        /// 作业执行次数。
+        /// </summary>
         public static int Runs;
+
+        /// <summary>
+        /// 被并行作业修改的实体。
+        /// </summary>
+        public static Entity Target;
+
+        /// <summary>
+        /// Complete 返回后在同一系统内观测到的 X。
+        /// </summary>
+        public static float ObservedX;
     }
 
     private struct BumpJob : IParallelSystem
@@ -28,25 +44,37 @@ public sealed class P3BarrierHandleTests
         }
     }
 
+    /// <summary>
+    /// 提交作业并立即读取同步后的组件数据。
+    /// </summary>
     private struct HandleProducerSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext) { }
         public void OnStart() { }
 
+        /// <summary>
+        /// 等待句柄完成并在本次更新中读取结果。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
             var handle = updateContext.AddParallelSystemHandle<BumpJob, HandleBarrier>();
-            updateContext.Complete(handle); // 提交后立即需要结果：运行时同步
+            updateContext.Complete(handle);
+            HandleState.ObservedX = updateContext.GetComponent<TestPosition>(HandleState.Target).X;
         }
 
         public void OnStop() { }
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 验证 Complete 返回后可以在同一系统更新中读取作业结果。
+    /// </summary>
     [Fact]
     public void BarrierHandle_Complete_ReadsJobResultImmediately()
     {
         HandleState.Runs = 0;
+        HandleState.ObservedX = float.NaN;
 
         using var world = new World(new WorldOptions
         {
@@ -58,12 +86,14 @@ public sealed class P3BarrierHandleTests
         world.StartSystems();
 
         var entity = world.CreateEntity(new TestPosition { X = 1, Y = 0 });
+        HandleState.Target = entity;
 
         world.Update(1f / 60f);
 
         Assert.Equal(1, HandleState.Runs);
+        Assert.Equal(2f, HandleState.ObservedX);
         world.GetComponent(entity, out TestPosition pos);
-        Assert.Equal(2f, pos.X); // 作业已完成且结果立即可见
+        Assert.Equal(2f, pos.X);
 
         world.StopSystems();
         world.DestroySystems();

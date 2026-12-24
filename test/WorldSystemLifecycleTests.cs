@@ -10,47 +10,63 @@ namespace ECSTest;
 /// </summary>
 public sealed class WorldSystemLifecycleTests
 {
+    /// <summary>
+    /// 记录系统各生命周期回调的调用顺序。
+    /// </summary>
     private sealed class CountingSystem : ISystem
     {
-        /// <summary>供测试断言：在禁用并行集合下于每则测试开头清零。</summary>
-        internal static int Updates;
+        /// <summary>
+        /// 生命周期回调的调用记录。
+        /// </summary>
+        internal static readonly List<string> Calls = new();
 
-        public void OnCreate(ref SystemCreateContext createContext)
-        {
-        }
+        /// <summary>
+        /// 记录初始化回调。
+        /// </summary>
+        /// <param name="createContext">系统创建上下文。</param>
+        public void OnCreate(ref SystemCreateContext createContext) => Calls.Add("Create");
 
-        public void OnStart()
-        {
-        }
+        /// <summary>
+        /// 记录启动回调。
+        /// </summary>
+        public void OnStart() => Calls.Add("Start");
 
-        public void OnUpdate(ref SystemUpdateContext updateContext)
-        {
-            Updates++;
-        }
+        /// <summary>
+        /// 记录更新回调。
+        /// </summary>
+        /// <param name="updateContext">系统更新上下文。</param>
+        public void OnUpdate(ref SystemUpdateContext updateContext) => Calls.Add("Update");
 
-        public void OnStop()
-        {
-        }
+        /// <summary>
+        /// 记录停止回调。
+        /// </summary>
+        public void OnStop() => Calls.Add("Stop");
 
-        public void OnDestroy()
-        {
-        }
+        /// <summary>
+        /// 记录销毁回调。
+        /// </summary>
+        public void OnDestroy() => Calls.Add("Destroy");
     }
 
+    /// <summary>
+    /// 验证显式生命周期回调按顺序执行且停止、销毁不重复调用。
+    /// </summary>
     [Fact]
     public void Initialize_Start_Update_RunsOnUpdate()
     {
-        CountingSystem.Updates = 0;
+        CountingSystem.Calls.Clear();
         using var world = new World();
         world.AddDefaultFrameSystem<CountingSystem>();
         world.InitializeSystems();
         world.StartSystems();
 
         world.Update(1f / 60f);
-
-        Assert.Equal(1, CountingSystem.Updates);
+        Assert.Equal(new[] { "Create", "Start", "Update" }, CountingSystem.Calls);
 
         world.StopSystems();
         world.DestroySystems();
+        world.StopSystems();
+        world.DestroySystems();
+        Assert.Equal(new[] { "Create", "Start", "Update", "Stop", "Destroy" }, CountingSystem.Calls);
     }
 }

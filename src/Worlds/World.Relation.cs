@@ -138,6 +138,17 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
+        /// 枚举指定来源实体指向的全部关系及其目标；遍历期间不得修改结构。
+        /// </summary>
+        /// <param name="source">关系来源实体。</param>
+        /// <returns>正向关系枚举器；来源无有效关系时为空。</returns>
+        public OutgoingRelationEnumerator GetOutgoingRelations(Entity source)
+        {
+            ThrowIfNotMainThread();
+            return EManager.GetOutgoingRelations(source);
+        }
+
+        /// <summary>
         /// 直接读取从来源指向目标的全部关系；没有关系时返回 false 和空掩码。
         /// </summary>
         public bool TryGetRelations(Entity source, Entity target, out RelationMask relations)

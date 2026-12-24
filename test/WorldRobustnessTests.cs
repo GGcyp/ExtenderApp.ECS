@@ -15,7 +15,15 @@ public sealed class WorldRobustnessTests
     /// </summary>
     private struct ReentrantSystem : ISystem
     {
+        /// <summary>
+        /// 待重入的世界，为空时不执行重入。
+        /// </summary>
         public static World? Target;
+
+        /// <summary>
+        /// 系统实际进入更新的次数。
+        /// </summary>
+        public static int Runs;
 
         public void OnCreate(ref SystemCreateContext createContext)
         {
@@ -25,9 +33,14 @@ public sealed class WorldRobustnessTests
         {
         }
 
+        /// <summary>
+        /// 记录更新次数，并在设置目标时尝试重入世界更新。
+        /// </summary>
+        /// <param name="updateContext">当前系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            Target!.Update(1f / 60f);
+            Runs++;
+            Target?.Update(1f / 60f);
         }
 
         public void OnStop()
@@ -98,19 +111,34 @@ public sealed class WorldRobustnessTests
         }
     }
 
+    /// <summary>
+    /// 验证重入被拒绝后，下一次非重入更新能够正常运行。
+    /// </summary>
     [Fact]
     public void Update_ReentrantCall_ThrowsAndResetsGuard()
     {
-        ReentrantSystem.Target = null;
         using var world = new World();
+        ReentrantSystem.Runs = 0;
         ReentrantSystem.Target = world;
-        world.AddDefaultFrameSystem<ReentrantSystem>();
-        world.InitializeSystems();
-        world.StartSystems();
+        try
+        {
+            world.AddDefaultFrameSystem<ReentrantSystem>();
+            world.InitializeSystems();
+            world.StartSystems();
 
-        var ex = Assert.Throws<AggregateException>(() => world.Update(1f / 60f));
-        Assert.Contains(ex.InnerExceptions, e => e is InvalidOperationException);
-        ReentrantSystem.Target = null;
+            var ex = Assert.Throws<AggregateException>(() => world.Update(1f / 60f));
+            Assert.Contains(ex.InnerExceptions, e => e is InvalidOperationException && e.Message.Contains("重入"));
+            Assert.Equal(1, ReentrantSystem.Runs);
+
+            ReentrantSystem.Target = null;
+            world.Update(1f / 60f);
+            Assert.Equal(2, ReentrantSystem.Runs);
+        }
+        finally
+        {
+            ReentrantSystem.Target = null;
+            ReentrantSystem.Runs = 0;
+        }
     }
 
     [Fact]
