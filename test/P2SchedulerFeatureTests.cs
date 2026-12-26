@@ -8,14 +8,11 @@ using Xunit;
 namespace ECSTest;
 
 /// <summary>
-/// P2 调度语义增强回归测试：ProducesBarriers 静态依赖边、FaultWorld 故障策略、
+/// P2 调度语义增强回归测试：RunBeforeSystems 静态依赖边、FaultWorld 故障策略、
 /// Tick 累加器与插值因子、SetSystemEnabled 运行期启停。
 /// </summary>
 public sealed class P2SchedulerFeatureTests
 {
-    // ProducesBarriers：提交屏障的系统必须排在等待该屏障的系统之前（即使注册序相反）。
-    private struct TestBarrierX { }
-
     private static class ProduceOrderState
     {
         public static int NextIndex;
@@ -28,15 +25,22 @@ public sealed class P2SchedulerFeatureTests
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext) { }
     }
 
+    /// <summary>
+    /// 记录系统运行顺序并提交消费者需要的作业。
+    /// </summary>
     private struct BarrierProducerSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext) { }
         public void OnStart() { }
 
+        /// <summary>
+        /// 记录提交系统顺序并发布生产作业。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
             ProduceOrderState.ProducerIndex = ProduceOrderState.NextIndex++;
-            updateContext.AddParallelSystem<ProduceJob, TestBarrierX>();
+            updateContext.AddParallelSystem<ProduceJob>();
         }
 
         public void OnStop() { }
@@ -55,8 +59,11 @@ public sealed class P2SchedulerFeatureTests
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 反序注册时先按系统顺序提交，再按作业类型等待。
+    /// </summary>
     [Fact]
-    public void ProducesBarriers_ProducerRunsBeforeConsumer_DespiteRegistrationOrder()
+    public void RunBeforeSystems_ProducerRunsBeforeConsumer_DespiteRegistrationOrder()
     {
         ProduceOrderState.NextIndex = 0;
         ProduceOrderState.ProducerIndex = -1;
@@ -64,15 +71,14 @@ public sealed class P2SchedulerFeatureTests
 
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
 
-        // 消费者先注册，但声明等待 TestBarrierX；生产者后注册，声明提交 TestBarrierX。
-        world.AddDefaultFrameSystem<BarrierConsumerSystem, TestBarrierX>();
-        world.AddDefaultFrameSystem<BarrierProducerSystem>(new SystemConfig
+        world.AddDefaultFrameSystem<BarrierConsumerSystem>(new SystemConfig
         {
-            ProducesBarriers = new[] { typeof(TestBarrierX) },
-        });
+            RunBeforeSystems = [typeof(BarrierProducerSystem)],
+        }).DependsOn<ProduceJob>();
+        world.AddDefaultFrameSystem<BarrierProducerSystem>();
 
         world.InitializeSystems();
         world.StartSystems();
@@ -83,7 +89,7 @@ public sealed class P2SchedulerFeatureTests
         Assert.True(ProduceOrderState.ProducerIndex >= 0);
         Assert.True(ProduceOrderState.ConsumerIndex >= 0);
         Assert.True(ProduceOrderState.ProducerIndex < ProduceOrderState.ConsumerIndex,
-            "生产者必须先于消费者运行（ProducesBarriers 静态边）。");
+            "生产者必须先于消费者运行（RunBeforeSystems 静态边）。");
 
         world.StopSystems();
         world.DestroySystems();

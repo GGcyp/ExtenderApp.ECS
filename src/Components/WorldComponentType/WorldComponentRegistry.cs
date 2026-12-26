@@ -3,22 +3,15 @@ namespace ExtenderApp.ECS.Components
     /// <summary>
     /// 世界组件类型注册表（框架内部使用）。
     /// 管理被标记为“共享”的组件类型的元数据并为其分配唯一的类型索引。
-    /// 这些索引可用于快速比较、哈希、位掩码定位以及调试输出。
-    ///
-    /// 说明：本类型为 internal，仅供框架内部在构建 WorldComponentMask 或管理共享对象时使用。
+    /// 世界组件管理器使用类型索引定位当前世界中的组件容器。
     /// 对于世界组件是值类型还是引用类型的约束由上层使用约定决定，本注册表仅负责分配与缓存元数据。
     /// </summary>
     internal static class WorldComponentRegistry
     {
-        // 每段 64 位
-        internal const int SegmentBits = 64;
-
-        // 使用 4 段，支持最多 256 个共享类型
-        internal const int SegmentCount = 4;
-
-        internal const int MaxSharedCount = SegmentBits * SegmentCount;
-        internal const int IndexShift = 6;
-        internal const int SegmentMask = SegmentBits - 1;
+        /// <summary>
+        /// 可注册的世界组件类型数量上限。
+        /// </summary>
+        internal const int MaxSharedCount = 256;
 
         // 内部缓存的共享类型列表（索引从 1 开始分配）
         private static readonly List<SharedTypeCache> _sharedTypes = new();

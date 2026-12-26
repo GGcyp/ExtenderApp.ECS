@@ -163,7 +163,7 @@ function Render-RowEnumeratorTyped([string]$enumeratorName, [string]$fieldType, 
         $currents = Expand-Segments $n 'enum{{i}}.Current' ', '
         $ctorParams = Expand-Segments $n "$ctorParamType<{{t}}> enum{{i}}" ', '
         $ctorAssignments = Expand-Segments $n '            this.enum{{i}} = enum{{i}};' "`r`n"
-        $moveNext = (Expand-Segments $n 'enum{{i}}.MoveNext()' ' && ') + ' && entityEnumerator.MoveNext()'
+        $moveComponents = Expand-Segments $n 'enum{{i}}.MoveNext()' ' && '
         $numCol = Get-NumCol $n
         @"
     /// <summary>
@@ -182,7 +182,23 @@ $ctorAssignments
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => $moveNext;
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && $moveComponents;
+#else
+            => $moveComponents && entityEnumerator.MoveNext();
+#endif
     }
 "@
     }

@@ -432,8 +432,15 @@ public class SystemUpdateBenchmarks : BenchmarkParameters
 
     private World _serialWorld = null!;
     private World _safeParallelWorld = null!;
-    private World _manualBarrierWorld = null!;
 
+    /// <summary>
+    /// 组末等待异步作业的世界。
+    /// </summary>
+    private World _scheduledWorld = null!;
+
+    /// <summary>
+    /// 为串行、同步并行和显式依赖调度准备相同数量的实体。
+    /// </summary>
     [GlobalSetup]
     public void Setup()
     {
@@ -443,17 +450,20 @@ public class SystemUpdateBenchmarks : BenchmarkParameters
             ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers,
             ParallelScheduling = WorldParallelSchedulingMode.SafeSynchronous,
         });
-        _manualBarrierWorld = CreateWorld<SubmitIncrementParallelSystem>(EntityCount, new WorldOptions
+        _scheduledWorld = CreateWorld<SubmitIncrementParallelSystem>(EntityCount, new WorldOptions
         {
             ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers,
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
     }
 
+    /// <summary>
+    /// 释放三种调度模式各自使用的世界。
+    /// </summary>
     [GlobalCleanup]
     public void Cleanup()
     {
-        _manualBarrierWorld.Dispose();
+        _scheduledWorld.Dispose();
         _safeParallelWorld.Dispose();
         _serialWorld.Dispose();
     }
@@ -474,12 +484,16 @@ public class SystemUpdateBenchmarks : BenchmarkParameters
         return _safeParallelWorld.GetEntityCount();
     }
 
+    /// <summary>
+    /// 测量显式依赖调度下每帧的并行更新成本。
+    /// </summary>
+    /// <returns>更新后的实体数量。</returns>
     [Benchmark(OperationsPerInvoke = FramesPerInvocation)]
-    public int ManualBarrierParallelUpdate()
+    public int DependencyScheduledParallelUpdate()
     {
         for (int i = 0; i < FramesPerInvocation; i++)
-            _manualBarrierWorld.Update(DeltaTime);
-        return _manualBarrierWorld.GetEntityCount();
+            _scheduledWorld.Update(DeltaTime);
+        return _scheduledWorld.GetEntityCount();
     }
 
     private static World CreateWorld<TSystem>(int entityCount, WorldOptions options)

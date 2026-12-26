@@ -8,14 +8,12 @@ using Xunit;
 namespace ECSTest;
 
 /// <summary>
-/// P3 流水线语义回归测试：BarrierHandle 提交 + Complete 运行时同步（Unity JobHandle.Complete 语义）。
+/// P3 流水线语义回归测试：JobHandle 提交 + Complete 运行时同步（Unity JobHandle.Complete 语义）。
 /// </summary>
 public sealed class P3BarrierHandleTests
 {
-    private struct HandleBarrier { }
-
     /// <summary>
-    /// 记录屏障句柄同步测试的目标与观测结果。
+    /// 记录作业句柄同步测试的目标与观测结果。
     /// </summary>
     private static class HandleState
     {
@@ -58,7 +56,7 @@ public sealed class P3BarrierHandleTests
         /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            var handle = updateContext.AddParallelSystemHandle<BumpJob, HandleBarrier>();
+            var handle = updateContext.AddParallelSystem<BumpJob>();
             updateContext.Complete(handle);
             HandleState.ObservedX = updateContext.GetComponent<TestPosition>(HandleState.Target).X;
         }
@@ -71,14 +69,14 @@ public sealed class P3BarrierHandleTests
     /// 验证 Complete 返回后可以在同一系统更新中读取作业结果。
     /// </summary>
     [Fact]
-    public void BarrierHandle_Complete_ReadsJobResultImmediately()
+    public void JobHandle_Complete_ReadsJobResultImmediately()
     {
         HandleState.Runs = 0;
         HandleState.ObservedX = float.NaN;
 
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.Pipelined,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
 
         world.AddDefaultFrameSystem<HandleProducerSystem>();

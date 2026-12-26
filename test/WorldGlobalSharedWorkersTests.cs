@@ -9,7 +9,7 @@ using Xunit;
 namespace ECSTest;
 
 /// <summary>
-/// GlobalSharedWorkers 模式回归：多个 World 共享进程级 worker 池执行并行作业，验证结果隔离、屏障等待与池随进程常驻。
+/// GlobalSharedWorkers 模式回归：多个 World 共享进程级 worker 池执行并行作业，验证结果隔离、作业等待与池随进程常驻。
 /// </summary>
 public sealed class WorldGlobalSharedWorkersTests
 {
@@ -19,13 +19,6 @@ public sealed class WorldGlobalSharedWorkersTests
     /// 用于确认两个世界的作业在同一时段处于运行状态的信号。
     /// </summary>
     private static CountdownEvent? overlapGate;
-
-    /// <summary>
-    /// 共享屏障标记。
-    /// </summary>
-    private struct SharedBarrier
-    {
-    }
 
     /// <summary>
     /// X 加 1 的并行作业。
@@ -51,9 +44,13 @@ public sealed class WorldGlobalSharedWorkersTests
         {
         }
 
+        /// <summary>
+        /// 向本世界提交横坐标更新作业。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, SharedBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob>();
         }
 
         public void OnStop()
@@ -66,7 +63,7 @@ public sealed class WorldGlobalSharedWorkersTests
     }
 
     /// <summary>
-    /// 依赖屏障的读取系统：作业完成后统计最小 X。
+    /// 依赖作业的读取系统：作业完成后统计最小 X。
     /// </summary>
     private struct ReadAfterBarrierSystem : ISystem
     {
@@ -101,12 +98,15 @@ public sealed class WorldGlobalSharedWorkersTests
         }
     }
 
+    /// <summary>
+    /// 两个世界交替更新时，按类型等待的作业结果仅属于当前世界。
+    /// </summary>
     [Fact]
     public void TwoSharedWorlds_JobsAndBarriers_ResultsStayIsolated()
     {
         using var worldA = new World(new WorldOptions { ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers });
         worldA.AddDefaultFrameSystem<SubmitJobSystem>();
-        worldA.AddDefaultFrameSystem<ReadAfterBarrierSystem, SharedBarrier>();
+        worldA.AddDefaultFrameSystem<ReadAfterBarrierSystem>().DependsOn<IncrementXJob>();
         worldA.InitializeSystems();
         worldA.StartSystems();
         for (int i = 0; i < EntityCount; i++)
@@ -114,7 +114,7 @@ public sealed class WorldGlobalSharedWorkersTests
 
         using var worldB = new World(new WorldOptions { ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers });
         worldB.AddDefaultFrameSystem<SubmitJobSystem>();
-        worldB.AddDefaultFrameSystem<ReadAfterBarrierSystem, SharedBarrier>();
+        worldB.AddDefaultFrameSystem<ReadAfterBarrierSystem>().DependsOn<IncrementXJob>();
         worldB.InitializeSystems();
         worldB.StartSystems();
         for (int i = 0; i < EntityCount; i++)
@@ -137,7 +137,7 @@ public sealed class WorldGlobalSharedWorkersTests
     }
 
     /// <summary>
-    /// 保存当前世界等待屏障后应观察到的实体数据。
+    /// 保存当前世界等待作业后应观察到的实体数据。
     /// </summary>
     /// <param name="Target">读取目标实体。</param>
     /// <param name="X">预期位置 X。</param>
@@ -175,7 +175,7 @@ public sealed class WorldGlobalSharedWorkersTests
     }
 
     /// <summary>
-    /// 向本世界的共享屏障提交交叠作业。
+    /// 提交跨世界并发运行的作业。
     /// </summary>
     private struct SubmitOverlappingJobSystem : ISystem
     {
@@ -195,7 +195,7 @@ public sealed class WorldGlobalSharedWorkersTests
         /// </summary>
         /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
-            => updateContext.AddParallelSystem<OverlappingJob, SharedBarrier>(new OverlappingJob(overlapGate!));
+            => updateContext.AddParallelSystem<OverlappingJob>(new OverlappingJob(overlapGate!));
 
         /// <summary>
         /// 无需停止操作。
@@ -209,7 +209,7 @@ public sealed class WorldGlobalSharedWorkersTests
     }
 
     /// <summary>
-    /// 在本世界的屏障完成后验证组件值。
+    /// 在本世界的作业完成后验证组件值。
     /// </summary>
     private struct ReadOverlappingJobSystem : ISystem
     {
@@ -249,20 +249,20 @@ public sealed class WorldGlobalSharedWorkersTests
     /// 在调用线程上独立创建并更新使用共享线程池的世界。
     /// </summary>
     /// <param name="initialX">实体初始位置 X。</param>
-    /// <returns>屏障完成后的实体位置 X。</returns>
+    /// <returns>作业完成后的实体位置 X。</returns>
     private static float RunOverlappingWorld(float initialX)
     {
         using var world = new World(new WorldOptions
         {
             ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers,
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
             JobTimeoutMs = 15000,
         });
 
         var entity = world.CreateEntity(new TestPosition { X = initialX });
         world.SetWorldComponent(new ExpectedPosition(entity, initialX + 1f));
         world.AddDefaultFrameSystem<SubmitOverlappingJobSystem>();
-        world.AddDefaultFrameSystem<ReadOverlappingJobSystem, SharedBarrier>();
+        world.AddDefaultFrameSystem<ReadOverlappingJobSystem>().DependsOn<OverlappingJob>();
         world.InitializeSystems();
         world.StartSystems();
 
@@ -275,7 +275,7 @@ public sealed class WorldGlobalSharedWorkersTests
     }
 
     /// <summary>
-    /// 验证两个世界并发提交同类型屏障作业时，各自的数据和等待结果保持隔离。
+    /// 验证两个世界并发提交同类型作业时，各自的数据和等待结果保持隔离。
     /// </summary>
     [Fact]
     public async Task SharedPool_OverlappingWorldJobs_StayIsolated()
@@ -299,12 +299,15 @@ public sealed class WorldGlobalSharedWorkersTests
         }
     }
 
+    /// <summary>
+    /// 验证第一个世界释放后第二个世界仍能通过共享线程池完成依赖。
+    /// </summary>
     [Fact]
     public void SharedPool_SurvivesWorldDisposal()
     {
         var first = new World(new WorldOptions { ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers });
         first.AddDefaultFrameSystem<SubmitJobSystem>();
-        first.AddDefaultFrameSystem<ReadAfterBarrierSystem, SharedBarrier>();
+        first.AddDefaultFrameSystem<ReadAfterBarrierSystem>().DependsOn<IncrementXJob>();
         first.InitializeSystems();
         first.StartSystems();
         for (int i = 0; i < EntityCount; i++)
@@ -317,7 +320,7 @@ public sealed class WorldGlobalSharedWorkersTests
         // 前一个 World 销毁后，共享池仍为后续 World 服务
         using var second = new World(new WorldOptions { ParallelJobs = WorldParallelJobsMode.GlobalSharedWorkers });
         second.AddDefaultFrameSystem<SubmitJobSystem>();
-        second.AddDefaultFrameSystem<ReadAfterBarrierSystem, SharedBarrier>();
+        second.AddDefaultFrameSystem<ReadAfterBarrierSystem>().DependsOn<IncrementXJob>();
         second.InitializeSystems();
         second.StartSystems();
         second.CreateEntity(new TestPosition { X = 5f });

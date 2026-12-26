@@ -1,140 +1,110 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
-using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 
 namespace ExtenderApp.ECS.Systems
 {
     /// <summary>
-    /// 多线程并行任务调度器。支持两种后台执行模式：每 World 独立 worker 组，或全部 World 共享进程级 worker 池（见 <see cref="GlobalWorkerPool" />）。
+    /// 按显式批次依赖调度当前世界的作业，管理工作线程、结果和等待周期。
     /// </summary>
     internal sealed class ParallelJobManager : DisposableObject
     {
+        /// <summary>
+        /// 当前线程是否正在执行作业回调。
+        /// </summary>
         [ThreadStatic]
         private static bool _executing;
 
         /// <summary>
-        /// 当前线程是否正在执行并行作业，包括主线程协助执行的作业。
+        /// 当前线程是否位于并行作业中。
         /// </summary>
         internal static bool IsExecuting => _executing;
 
         /// <summary>
-        /// 执行一件作业：异常记录到作业所属管理器，完成后通知其更新计数与事件。本地 worker 与主线程协助路径共用。
+        /// 按提交顺序复用批次，锁定此列表以同步依赖登记、完成与等待。
         /// </summary>
-        internal static void ExecuteWorkItem(ParallelJobWorkItem task)
-        {
-            bool previous = _executing;
-            _executing = true;
-            try
-            {
-                task.Execute();
-            }
-            catch (Exception ex)
-            {
-                task.Manager.RecordException(task, ex);
-            }
-            finally
-            {
-                _executing = previous;
-                task.Manager.CompleteWorkItem(task);
-            }
-        }
+        private readonly List<ParallelJobBatch> _batches = new();
 
+        /// <summary>
+        /// 本次更新已发布的批次数。
+        /// </summary>
+        private int _count;
+
+        /// <summary>
+        /// 是否处于系统组的更新周期。
+        /// </summary>
+        private bool _active;
+
+        /// <summary>
+        /// 是否启用工作线程。
+        /// </summary>
         private readonly bool _workersEnabled;
 
         /// <summary>
-        /// 提交作业的合法线程 Id（创建 World 的主线程）。并行作业内禁止嵌套提交，等待与屏障表都依赖该单写者约定。
+        /// 负责登记作业的世界创建线程。
         /// </summary>
         private readonly int _ownerThreadId;
 
         /// <summary>
-        /// 为 true 时每次并行系统提交都会等待作业完成后返回。
+        /// 同步模式下每次提交都等待本批完成。
         /// </summary>
         internal bool WaitForEachSubmission { get; }
 
         /// <summary>
-        /// 为 true 时作业交给进程级共享池执行；为 false 时使用本实例的私有通道与 worker。
+        /// 是否使用进程级共享线程池。
         /// </summary>
         private readonly bool _useSharedPool;
 
         /// <summary>
-        /// 作业等待超时（毫秒），0 表示不限制。
+        /// 单次等待的超时毫秒数，零表示无限期。
         /// </summary>
         private readonly int _jobTimeoutMs;
 
+        /// <summary>
+        /// 独立工作线程使用的就绪分片通道。
+        /// </summary>
         private readonly Channel<ParallelJobWorkItem>? _workItemChannel;
+
+        /// <summary>
+        /// 独立工作线程任务。
+        /// </summary>
         private readonly ConcurrentBag<Task>? _workerTasks;
+
+        /// <summary>
+        /// 停止独立工作线程的取消源。
+        /// </summary>
         private readonly CancellationTokenSource? _cts;
 
         /// <summary>
-        /// 未完成作业数归零时置为有信号，由零变正时复位；供同步等待阻塞而非纯自旋。
-        /// </summary>
-        private readonly ManualResetEventSlim? _allJobsDrained;
-
-        /// <summary>
-        /// 作业屏障表：键为屏障标记类型（如 <c>typeof(PhysicsBarrier)</c>），值为该屏障的未完成计数与完成事件。主线程提交与查询，执行线程仅更新字段；并发容器作为线程安全兜底。
-        /// </summary>
-        private readonly ConcurrentDictionary<Type, ParallelBarrierState>? _barrierStates;
-
-        /// <summary>
-        /// 后台 worker 数量（构造时确定，运行期不变）。
+        /// 可用工作线程数。
         /// </summary>
         private readonly int _workerCount;
 
         /// <summary>
-        /// 屏障等待协助执行时，连续放回其他屏障作业的上限（防自旋）。
-        /// </summary>
-        private const int MaxStealRequeueCount = 8;
-
-        /// <summary>
-        /// 首个作业执行异常。由任意执行线程（worker 或主线程窃取路径）记录， 主线程在等待排空完成后取出并重抛；未启用并行时始终为 null。
+        /// 独立工作线程循环自身的异常。
         /// </summary>
         private Exception? _firstJobException;
 
+        /// <summary>
+        /// 包含等待前置在内的未完成批次数。
+        /// </summary>
         private int _outstandingJobs;
 
         /// <summary>
-        /// 等待超时后暂停调度，直到世界完成恢复。
+        /// 上一次等待是否超时且尚未恢复。
         /// </summary>
         internal bool HasTimedOut { get; private set; }
 
-        /// <summary>
-        /// 在所有在途作业结束后恢复作业调度。
-        /// </summary>
-        internal void RecoverAfterTimeout()
-        {
-            WaitUntilJobsCompleted();
-            HasTimedOut = false;
-        }
-
-        /// <summary>
-        /// 拒绝非世界线程、嵌套作业及超时后的提交。
-        /// </summary>
-        internal void CheckSubmission()
-        {
-            ThrowIfDisposed();
-            if (IsExecuting || Environment.CurrentManagedThreadId != _ownerThreadId)
-                throw new InvalidOperationException("仅允许在创建 World 的主线程提交并行作业，禁止在并行作业内嵌套提交。");
-            if (HasTimedOut)
-                throw new InvalidOperationException("并行作业等待已超时，请先恢复世界。");
-        }
-
-        /// <summary>
-        /// 为 true 时 <see cref="AddWorkItem" /> 会将作业交给后台 worker；为 false 时调用会抛出异常。
-        /// </summary>
         public bool WorkersEnabled => _workersEnabled;
-
-        /// <summary>
-        /// 后台 worker 数量；未启用并行时为 0。
-        /// </summary>
         public int WorkerCount => _workerCount;
-
-        /// <summary>
-        /// 当前未完成的作业数（volatile 读取，保证跨线程可见性）。
-        /// </summary>
         public int OutstandingJobs => Volatile.Read(ref _outstandingJobs);
 
+        /// <summary>
+        /// 创建世界的作业调度器。
+        /// </summary>
+        /// <param name="mode">工作线程模式。</param>
+        /// <param name="schedulingMode">作业调度策略。</param>
+        /// <param name="jobTimeoutMs">等待超时毫秒数。</param>
         public ParallelJobManager(
             WorldParallelJobsMode mode = WorldParallelJobsMode.GlobalSharedWorkers,
             WorldParallelSchedulingMode schedulingMode = WorldParallelSchedulingMode.SafeSynchronous,
@@ -148,8 +118,6 @@ namespace ExtenderApp.ECS.Systems
                 return;
 
             _useSharedPool = mode == WorldParallelJobsMode.GlobalSharedWorkers;
-            _allJobsDrained = new ManualResetEventSlim(initialState: true);
-            _barrierStates = new();
 
             if (_useSharedPool)
             {
@@ -161,7 +129,7 @@ namespace ExtenderApp.ECS.Systems
             _workerTasks = new();
             _workItemChannel = Channel.CreateUnbounded<ParallelJobWorkItem>(new()
             {
-                SingleWriter = true,
+                SingleWriter = false,
                 SingleReader = false,
                 AllowSynchronousContinuations = false,
             });
@@ -187,8 +155,9 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 独立模式的 worker 循环，从当前 World 的通道取作业，取消或关闭通道时退出。
+        /// 从独立世界的通道取作业，取消或关闭通道时退出。
         /// </summary>
+        /// <returns>工作线程循环的完成任务。</returns>
         private async Task WorkerLoop()
         {
             var reader = _workItemChannel!.Reader;
@@ -215,325 +184,541 @@ namespace ExtenderApp.ECS.Systems
             }
         }
 
+        #region 更新周期
+
         /// <summary>
-        /// 记录作业执行异常：按作业归属（屏障或无屏障）写入对应槽，仅保留首个异常。
+        /// 限制系统依赖配置只能在世界主线程的更新周期之外执行。
         /// </summary>
-        internal void RecordException(ParallelJobWorkItem task, Exception ex)
+        internal void CheckRegistration()
         {
-            var barrierState = task.BarrierState;
-            if (barrierState is not null)
-                Interlocked.CompareExchange(ref barrierState.FirstException, ex, null);
+            ThrowIfDisposed();
+            if (_active || IsExecuting || Environment.CurrentManagedThreadId != _ownerThreadId)
+                throw new InvalidOperationException("只能在系统组更新之外由世界创建线程配置依赖。");
+        }
+
+        /// <summary>
+        /// 当前系统组的句柄版本，退出组更新时递增。
+        /// </summary>
+        private long _version;
+
+        /// <summary>
+        /// 读取当前系统组的版本，供句柄绑定和状态查询使用。
+        /// </summary>
+        internal long Version => Volatile.Read(ref _version);
+
+        /// <summary>
+        /// 开始本次组更新，允许主线程登记批次。
+        /// </summary>
+        internal void BeginGroup() => _active = true;
+
+        /// <summary>
+        /// 使本次组更新的句柄失效，超时未排空时延迟清理。
+        /// </summary>
+        internal void EndGroup()
+        {
+            lock (_batches)
+            {
+                _active = false;
+                Interlocked.Increment(ref _version);
+                if (!HasTimedOut || IsDisposed)
+                    ReleaseResults();
+            }
+        }
+
+        /// <summary>
+        /// 清除本轮批次结果，世界存续时保留批次供下一轮复用。
+        /// </summary>
+        private void ReleaseResults()
+        {
+            if (IsDisposed)
+                _batches.Clear();
             else
-                Interlocked.CompareExchange(ref _firstJobException, ex, null);
+                for (int i = 0; i < _count; i++)
+                    _batches[i].Reset();
+            _count = 0;
         }
 
         /// <summary>
-        /// 完成一件作业：归还工作项、更新屏障与全局未完成计数，并在归零时置完成事件。由执行线程（worker 或协助执行的主线程）调用。
+        /// 等待超时遗留的批次全部完成，再允许下一次更新。
         /// </summary>
-        internal void CompleteWorkItem(ParallelJobWorkItem task)
+        internal void RecoverAfterTimeout()
         {
-            var barrierState = task.BarrierState;
-            task.Manager = null!;
-            task.BarrierState = null;
-            task.Return();
-            if (barrierState is not null && Interlocked.Decrement(ref barrierState.Outstanding) == 0)
-                TrySet(barrierState.Drained);
-            if (Interlocked.Decrement(ref _outstandingJobs) == 0)
-                TrySet(_allJobsDrained!);
+            WaitUntilJobsCompleted();
+            ReleaseResults();
+            HasTimedOut = false;
         }
 
         /// <summary>
-        /// 置位完成事件；管理器销毁期间事件可能已释放，此时无任何等待方，忽略 ObjectDisposedException。
+        /// 检查当前线程、更新周期和调度器状态。
         /// </summary>
-        private static void TrySet(ManualResetEventSlim evt)
+        internal void CheckSubmission()
         {
-            try
-            {
-                evt.Set();
-            }
-            catch (ObjectDisposedException)
-            {
-                // 销毁路径竞态：事件已随管理器释放且无等待方，安全忽略。
-            }
+            ThrowIfDisposed();
+            if (IsExecuting || Environment.CurrentManagedThreadId != _ownerThreadId)
+                throw new InvalidOperationException("只能在世界创建线程上提交或等待作业，禁止在作业内嵌套调用。");
+            if (!_active || HasTimedOut)
+                throw new InvalidOperationException("当前不在可提交作业的系统组更新周期内。");
         }
 
         /// <summary>
-        /// 收集全部已记录的作业异常（各屏障槽 + 全局槽，一次性清空）后聚合抛出：单个异常保留原始调用栈，多个异常用 AggregateException 聚合。
+        /// 检查句柄归属和有效期。
         /// </summary>
-        private void ThrowRecordedJobExceptionIfAny()
+        /// <param name="handle">待检查的句柄。</param>
+        private void Validate(JobHandle handle)
         {
-            List<Exception>? exceptions = null;
-            if (_barrierStates is not null)
+            if (handle.Batch == null || handle.Batch.Manager != this)
+                throw new ArgumentException("作业句柄无效或属于其他世界。", nameof(handle));
+            if (handle.Version != Version)
+                throw new InvalidOperationException("作业句柄已过期。");
+        }
+
+        /// <summary>
+        /// 读取有效句柄的完成状态。
+        /// </summary>
+        /// <param name="handle">本世界的作业句柄。</param>
+        /// <returns>批次当前的完成状态。</returns>
+        internal int GetStatus(JobHandle handle)
+        {
+            ThrowIfDisposed();
+            // 先取状态再核对版本，复用后的结果不能交给旧句柄。
+            int status = handle.Batch.Status;
+            Validate(handle);
+            return status;
+        }
+
+        #endregion
+
+        #region 依赖登记
+
+        /// <summary>
+        /// 校验所有前置并准备尚未发布的批次。
+        /// </summary>
+        /// <param name="type">作业类型，组合依赖时为空。</param>
+        /// <param name="dependencies">本次提交依赖的句柄。</param>
+        /// <returns>可填充分片的批次。</returns>
+        internal ParallelJobBatch Prepare(Type? type, ReadOnlySpan<JobHandle> dependencies)
+        {
+            foreach (var handle in dependencies)
+                Validate(handle);
+
+            if (_count == _batches.Count)
+                _batches.Add(new ParallelJobBatch(this, _count));
+            var batch = _batches[_count];
+            batch.JobType = type;
+            return batch;
+        }
+
+        /// <summary>
+        /// 登记前置关系，已完成的前置直接交付结果。
+        /// </summary>
+        /// <param name="batch">本次提交的后继。</param>
+        /// <param name="source">前置批次。</param>
+        private static void Link(ParallelJobBatch batch, ParallelJobBatch source)
+        {
+            if (source.Status != 0)
             {
-                foreach (var state in _barrierStates.Values)
-                {
-                    var barrierEx = Interlocked.Exchange(ref state.FirstException, null);
-                    if (barrierEx is not null)
-                        (exceptions ??= new()).Add(barrierEx);
-                }
+                batch.InheritErrors(source);
+                return;
             }
 
-            var ex = Interlocked.Exchange(ref _firstJobException, null);
-            if (ex is not null)
-                (exceptions ??= new()).Add(ex);
-
-            if (exceptions is null)
+            var successors = source.Successors;
+            if (successors.Count != 0 && successors[^1] == batch)
                 return;
 
-            if (exceptions.Count == 1)
-                ExceptionDispatchInfo.Capture(exceptions[0]).Throw();
-
-            throw new AggregateException("并行作业执行期间有多个异常。", exceptions);
+            successors.Add(batch);
+            batch.Pending++;
         }
 
         /// <summary>
-        /// 只收集并抛出指定屏障槽的作业异常，不触碰其它屏障槽与全局槽（留给组尾统一抛出）。
+        /// 发布批次并启动无需等待的分片。调用时持有批次锁。
         /// </summary>
-        private void ThrowBarrierJobExceptionIfAny(ParallelBarrierState state)
+        /// <param name="batch">已登记完全部依赖的批次。</param>
+        /// <returns>当前更新内有效的句柄。</returns>
+        private JobHandle Publish(ParallelJobBatch batch)
         {
-            var ex = Interlocked.Exchange(ref state.FirstException, null);
-            if (ex is not null)
-                ExceptionDispatchInfo.Capture(ex).Throw();
+            _count++;
+            _outstandingJobs++;
+            if (batch.Pending == 0)
+                Activate(batch);
+            return new JobHandle(batch);
         }
 
         /// <summary>
-        /// 提交一个不挂到指定屏障的作业，由全局等待流程收尾。
+        /// 原子登记前置并发布提交。同步模式在返回业务批次前等待完成。
         /// </summary>
-        /// <param name="workItem">待执行的作业。</param>
-        public void AddWorkItem(ParallelJobWorkItem workItem)
-            => AddWorkItem(workItem, null);
-
-        /// <summary>
-        /// 将作业入队，并可选地挂到指定屏障上（屏障标记类型由调用方以 <c>typeof(TBarrier)</c> 形式传入）。
-        /// </summary>
-        /// <param name="workItem">要执行的作业。</param>
-        /// <param name="barrier">屏障标记类型；null 表示不参与屏障。</param>
-        public void AddWorkItem(ParallelJobWorkItem workItem, Type? barrier)
+        /// <param name="batch">已准备的批次。</param>
+        /// <param name="dependencies">已校验的前置句柄。</param>
+        /// <returns>本次提交的句柄。</returns>
+        internal JobHandle Submit(ParallelJobBatch batch, ReadOnlySpan<JobHandle> dependencies)
         {
-            CheckSubmission();
-            if (!_workersEnabled)
+            JobHandle handle;
+            lock (_batches)
             {
-                throw new InvalidOperationException(
-                    "当前 World 未启用并行作业调度。请使用 WorldOptions 配置 WorldParallelJobsMode.PerWorldWorkers 或 GlobalSharedWorkers，或不要调度 IParallelSystem 工作。");
+                foreach (var dependency in dependencies)
+                    Link(batch, dependency.Batch);
+                handle = Publish(batch);
+            }
+            if (WaitForEachSubmission && batch.JobType != null)
+                Wait(batch);
+            return handle;
+        }
+
+        /// <summary>
+        /// 将一组句柄合并为单一完成条件。
+        /// </summary>
+        /// <param name="dependencies">前置句柄集合。</param>
+        /// <returns>组合后的句柄。</returns>
+        internal JobHandle Combine(ReadOnlySpan<JobHandle> dependencies)
+        {
+            if (dependencies.Length == 1)
+            {
+                Validate(dependencies[0]);
+                return dependencies[0];
             }
 
-            int newOutstanding = Interlocked.Increment(ref _outstandingJobs);
-            if (newOutstanding == 1)
-                _allJobsDrained!.Reset();
-
-            ParallelBarrierState? barrierState = null;
-            if (barrier is not null)
-            {
-                barrierState = _barrierStates!.GetOrAdd(barrier, _ => new ParallelBarrierState());
-                if (Interlocked.Increment(ref barrierState.Outstanding) == 1)
-                    barrierState.Drained.Reset();
-            }
-
-            workItem.BarrierState = barrierState;
-            workItem.Manager = this;
-
-            bool enqueued = _useSharedPool
-                ? GlobalWorkerPool.TryEnqueue(workItem)
-                : _workItemChannel!.Writer.TryWrite(workItem);
-
-            if (!enqueued)
-            {
-                if (barrierState is not null && Interlocked.Decrement(ref barrierState.Outstanding) == 0)
-                    barrierState.Drained.Set();
-                if (Interlocked.Decrement(ref _outstandingJobs) == 0)
-                    _allJobsDrained!.Set();
-                throw new InvalidOperationException("未能将作业入队。");
-            }
+            return Submit(Prepare(null, dependencies), dependencies);
         }
 
         /// <summary>
-        /// 取一件本管理器提交的作业供主线程协助执行：本地模式读本地通道，共享模式读全局池通道； 取到其它管理器提交的作业时放回队尾。连续放回达到 <paramref name="requeueCount" /> 上限时停止协助（防自旋）。
+        /// 取得指定类型在调用前提交的所有批次。
         /// </summary>
-        private bool TryStealWork([MaybeNullWhen(false)] out ParallelJobWorkItem task, ref int requeueCount)
+        /// <param name="type">并行系统类型。</param>
+        /// <returns>同类型提交的完成条件。</returns>
+        internal JobHandle GetDependency(Type type) => Resolve([type], []);
+
+        /// <summary>
+        /// 按注册类型等待全部已提交批次。
+        /// </summary>
+        /// <param name="required">必须已提交的作业类型。</param>
+        /// <param name="optional">仅在提交后等待的类型。</param>
+        internal void WaitForSystems(Type[] required, Type[] optional)
         {
-            task = default;
-            while (requeueCount < MaxStealRequeueCount)
+            var handle = Resolve(required, optional);
+            Wait(handle.Batch);
+        }
+
+        /// <summary>
+        /// 按本组提交顺序解析类型依赖，先验证全部必需类型再登记关系。
+        /// </summary>
+        /// <param name="required">必需作业类型。</param>
+        /// <param name="optional">可选作业类型。</param>
+        /// <returns>已提交批次的组合句柄。</returns>
+        private JobHandle Resolve(ReadOnlySpan<Type> required, ReadOnlySpan<Type> optional)
+        {
+            foreach (var type in required)
             {
-                if (_useSharedPool)
-                {
-                    if (!GlobalWorkerPool.TryDequeue(out task))
-                        return false;
-                }
-                else if (!_workItemChannel!.Reader.TryRead(out task))
-                {
-                    return false;
-                }
-
-                if (!ReferenceEquals(task.Manager, this))
-                {
-                    RequeueWorkItem(task);
-                    requeueCount++;
-                    continue;
-                }
-
-                return true;
+                int i = 0;
+                while (i < _count && _batches[i].JobType != type)
+                    i++;
+                if (i == _count)
+                    throw new InvalidOperationException($"本次系统组更新尚未提交作业“{type.Name}”。");
             }
 
-            return false;
-        }
-
-        /// <summary>
-        /// 将不属于本次等待的作业放回队尾；通道写入失败（理论不发生）时直接执行，避免作业丢失。
-        /// </summary>
-        private void RequeueWorkItem(ParallelJobWorkItem task)
-        {
-            bool enqueued = _useSharedPool
-                ? GlobalWorkerPool.TryEnqueue(task)
-                : _workItemChannel!.Writer.TryWrite(task);
-            if (!enqueued)
-                ExecuteWorkItem(task);
-        }
-
-        /// <summary>
-        /// 阻塞直至已入队作业全部执行完毕。等待期间主线程会 TryRead 并执行作业以协助排空；无就绪作业时在事件上短时阻塞。
-        /// </summary>
-        internal void WaitUntilJobsCompleted()
-        {
-            if (!_workersEnabled)
-                return;
-
-            // 每次等待只记录局部时间戳，不创建或共享计时器对象。
-            long startTimestamp = Stopwatch.GetTimestamp();
-
-            while (Volatile.Read(ref _outstandingJobs) != 0)
+            ParallelJobBatch? first = null;
+            ParallelJobBatch? combined = null;
+            lock (_batches)
             {
-                int requeueCount = 0;
-                while (TryStealWork(out var task, ref requeueCount))
-                    ExecuteWorkItem(task);
-
-                if (Volatile.Read(ref _outstandingJobs) == 0)
-                    break;
-
-                int waitMs = 250;
-                if (_jobTimeoutMs > 0)
+                for (int i = 0; i < _count; i++)
                 {
-                    int elapsed = (int)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
-                    if (elapsed >= _jobTimeoutMs)
+                    var source = _batches[i];
+                    if (source.JobType is not Type type ||
+                        (!required.Contains(type, EqualityComparer<Type>.Default) && !optional.Contains(type, EqualityComparer<Type>.Default)))
+                        continue;
+                    if (first == null)
                     {
-                        HasTimedOut = true;
-                        throw new TimeoutException(
-                            $"并行作业在 {_jobTimeoutMs} ms 内未完成（未完成数={Volatile.Read(ref _outstandingJobs)}）。");
-                    }
-
-                    waitMs = Math.Min(250, _jobTimeoutMs - elapsed);
-                }
-
-                _allJobsDrained!.Wait(waitMs);
-            }
-
-            ThrowRecordedJobExceptionIfAny();
-        }
-
-        /// <summary>
-        /// 等待指定屏障的作业完成。主线程只协助执行本屏障的作业，未提交过作业的屏障立即返回。
-        /// </summary>
-        /// <param name="barrier">屏障标记类型（如 <c>typeof(TBarrier)</c>）。</param>
-        internal void WaitUntilBarrierCompleted(Type barrier)
-        {
-            if (!_workersEnabled)
-                return;
-
-            if (!_barrierStates!.TryGetValue(barrier, out var state))
-                return;
-
-            long startTimestamp = Stopwatch.GetTimestamp();
-
-            while (Volatile.Read(ref state.Outstanding) != 0)
-            {
-                int requeueCount = 0;
-                while (TryStealWork(out var task, ref requeueCount))
-                {
-                    // 其他屏障的作业放回队尾：兑现「等待本屏障不会执行其他屏障的作业」的承诺，避免主线程被无关屏障的慢作业卡住； 连续放回达到上限则停止协助，防止通道仅剩该作业时反复取放自旋。
-                    if (!ReferenceEquals(task.BarrierState, state))
-                    {
-                        RequeueWorkItem(task);
-                        if (++requeueCount >= MaxStealRequeueCount)
-                            break;
+                        first = source;
                         continue;
                     }
-
-                    requeueCount = 0;
-                    ExecuteWorkItem(task);
-                }
-
-                if (Volatile.Read(ref state.Outstanding) == 0)
-                    break;
-
-                int waitMs = 250;
-                if (_jobTimeoutMs > 0)
-                {
-                    int elapsed = (int)((Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency);
-                    if (elapsed >= _jobTimeoutMs)
+                    if (combined == null)
                     {
-                        HasTimedOut = true;
-                        throw new TimeoutException(
-                            $"屏障“{barrier.Name}”上的并行作业在 {_jobTimeoutMs} ms 内未完成（未完成数={Volatile.Read(ref state.Outstanding)}）。");
+                        combined = Prepare(null, []);
+                        Link(combined, first);
                     }
-
-                    waitMs = Math.Min(250, _jobTimeoutMs - elapsed);
+                    Link(combined, source);
                 }
-
-                state.Drained.Wait(waitMs);
+                if (combined != null)
+                    return Publish(combined);
+                return first != null ? new JobHandle(first) : Publish(Prepare(null, []));
             }
-
-            ThrowBarrierJobExceptionIfAny(state);
         }
 
-        protected override void DisposeManagedResources()
+        #endregion
+
+        #region 执行与完成
+
+        /// <summary>
+        /// 执行分片并将原始异常交给所属批次。
+        /// </summary>
+        /// <param name="task">已就绪的工作项。</param>
+        internal static void ExecuteWorkItem(ParallelJobWorkItem task)
         {
-            if (!_workersEnabled)
+            bool previous = _executing;
+            _executing = true;
+            var batch = task.Batch;
+            int index = task.SliceIndex;
+            Exception? failure = null;
+            try
+            {
+                task.Execute();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                _executing = previous;
+                task.Batch = null!;
+                task.Return();
+                batch.Manager.FinishSlice(batch, index, failure);
+            }
+        }
+
+        /// <summary>
+        /// 记录失败并在最后一个分片结束时通知后继。
+        /// </summary>
+        /// <param name="batch">所属批次。</param>
+        /// <param name="index">分片序号。</param>
+        /// <param name="failure">执行异常，成功时为空。</param>
+        private void FinishSlice(ParallelJobBatch batch, int index, Exception? failure)
+        {
+            if (failure != null)
+            {
+                lock (_batches)
+                    (batch.Errors ??= new()).Add((batch.Index, index), failure);
+            }
+            if (Interlocked.Decrement(ref batch.Remaining) != 0)
                 return;
 
-            // 共享模式的通道与 worker 属于进程级 GlobalWorkerPool，随进程常驻，此处仅清理本实例资源。
-            if (!_useSharedPool)
+            lock (_batches)
+                Finish(batch);
+        }
+
+        /// <summary>
+        /// 将就绪分片入队。无分片或需要取消的批次直接结算。
+        /// </summary>
+        /// <param name="batch">已无未完成前置的批次。</param>
+        private void Activate(ParallelJobBatch batch)
+        {
+            if (!Dispatch(batch))
+                Finish(batch);
+        }
+
+        /// <summary>
+        /// 仅派发所有前置均成功的批次。
+        /// </summary>
+        /// <param name="batch">前置均已结束的批次。</param>
+        /// <returns>有分片正在执行时返回真。</returns>
+        private bool Dispatch(ParallelJobBatch batch)
+        {
+            if (batch.Errors != null)
             {
-                _workItemChannel!.Writer.Complete();
+                batch.ReturnItems();
+                return false;
+            }
+
+            int count = batch.Items.Count;
+            if (count == 0)
+                return false;
+            // 派发线程持有最后一个计数，避免工作线程在列表清空前结算批次。
+            batch.Remaining = count + 1;
+            for (int i = 0; i < count; i++)
+            {
+                var item = batch.Items[i];
+                item.Batch = batch;
+                item.SliceIndex = i;
+                if (_useSharedPool ? GlobalWorkerPool.TryEnqueue(item) : _workItemChannel!.Writer.TryWrite(item))
+                    continue;
+
+                item.Batch = null!;
+                item.Return();
+                (batch.Errors ??= new()).Add((batch.Index, i), new InvalidOperationException("作业分片入队失败。"));
+                Interlocked.Decrement(ref batch.Remaining);
+            }
+            batch.Items.Clear();
+            return Interlocked.Decrement(ref batch.Remaining) != 0;
+        }
+
+        /// <summary>
+        /// 发布完成结果并迭代通知后继，复用当前后继列表处理空批次和取消链。
+        /// </summary>
+        /// <param name="batch">已结束的批次。</param>
+        private void Finish(ParallelJobBatch batch)
+        {
+            batch.Status = batch.Errors == null ? 1 : -1;
+            _outstandingJobs--;
+            var successors = batch.Successors;
+            int direct = successors.Count;
+            for (int i = 0; i < successors.Count; i++)
+            {
+                var next = successors[i];
+                if (i < direct)
+                    next.InheritErrors(batch);
+                if (--next.Pending != 0 || Dispatch(next))
+                    continue;
+
+                next.Status = next.Errors == null ? 1 : -1;
+                _outstandingJobs--;
+                foreach (var child in next.Successors)
+                {
+                    child.InheritErrors(next);
+                    successors.Add(child);
+                }
+                next.Successors.Clear();
+            }
+            successors.Clear();
+            Monitor.PulseAll(_batches);
+        }
+
+        #endregion
+
+        #region 等待与异常交付
+
+        /// <summary>
+        /// 等待指定批次及其全部前置，重复等待仍交付原始失败。
+        /// </summary>
+        /// <param name="dependencies">当前组的有效句柄。</param>
+        internal void Complete(ReadOnlySpan<JobHandle> dependencies)
+        {
+            if (!dependencies.IsEmpty)
+                Wait(Combine(dependencies).Batch);
+        }
+
+        /// <summary>
+        /// 识别从系统回调传出的等待失败，留到组末按原始来源统一交付。
+        /// </summary>
+        /// <param name="error">系统回调或依赖等待抛出的异常。</param>
+        /// <returns>异常来自当前组的批次等待时返回真。</returns>
+        internal bool CaptureJobFailure(Exception error)
+        {
+            if (error is not AggregateException)
+                return false;
+
+            bool found = false;
+            for (int i = 0; i < _count; i++)
+            {
+                var batch = _batches[i];
+                if (ReferenceEquals(batch.Delivery.Error, error))
+                {
+                    batch.Delivery.Escaped = true;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        /// <summary>
+        /// 将传出回调的失败按来源批次和分片顺序合并到本组异常中。
+        /// </summary>
+        /// <param name="exceptions">本组待报告的异常集合。</param>
+        internal void CollectJobFailures(ref List<Exception>? exceptions)
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                var batch = _batches[i];
+                if (!batch.Delivery.Escaped)
+                    continue;
+                foreach (var error in batch.Errors!)
+                    if (error.Key.Batch == i)
+                        (exceptions ??= new()).Add(error.Value);
+            }
+        }
+
+        /// <summary>
+        /// 等待本世界所有批次并交付尚未报告的异常。
+        /// </summary>
+        internal void WaitUntilJobsCompleted() => Wait(null);
+
+        /// <summary>
+        /// 按同一超时预算等待批次或全部作业，只在出现失败时汇总异常。
+        /// </summary>
+        /// <param name="target">指定批次，空值表示等待全部。</param>
+        private void Wait(ParallelJobBatch? target)
+        {
+            if (target?.Status == 1)
+                return;
+
+            lock (_batches)
+            {
+                long start = _jobTimeoutMs > 0 ? Stopwatch.GetTimestamp() : 0;
+                while (target == null ? _outstandingJobs != 0 : target.Status == 0)
+                {
+                    int timeout = Timeout.Infinite;
+                    if (_jobTimeoutMs > 0)
+                    {
+                        timeout = _jobTimeoutMs - (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                        if (timeout <= 0)
+                        {
+                            HasTimedOut = true;
+                            throw new TimeoutException($"并行作业在 {_jobTimeoutMs} 毫秒内未完成。");
+                        }
+                    }
+                    Monitor.Wait(_batches, timeout);
+                }
+
+                if (target != null)
+                {
+                    if (target.Errors == null)
+                        return;
+                    var delivery = new AggregateException("并行作业执行失败。", target.Errors.Values);
+                    foreach (var key in target.Errors.Keys)
+                        _batches[key.Batch].Delivery.Error = delivery;
+                    throw delivery;
+                }
+
+                List<Exception>? failures = null;
+                for (int i = 0; i < _count; i++)
+                {
+                    var batch = _batches[i];
+                    if (batch.Delivery.Error != null || batch.Errors == null)
+                        continue;
+                    foreach (var error in batch.Errors)
+                        if (error.Key.Batch == i)
+                            (failures ??= new()).Add(error.Value);
+                }
+                var workerError = Interlocked.Exchange(ref _firstJobException, null);
+                if (workerError != null)
+                    (failures ??= new()).Add(workerError);
+                if (failures == null)
+                    return;
+
+                var aggregate = new AggregateException("并行作业执行失败。", failures);
+                for (int i = 0; i < _count; i++)
+                {
+                    var batch = _batches[i];
+                    if (batch.Errors != null && batch.Errors.First().Key.Batch == i)
+                        batch.Delivery.Error ??= aggregate;
+                }
+                // 基础设施异常没有对应分片，保留整个汇总供组级异常处理。
+                if (workerError != null)
+                    throw new AggregateException("独立工作线程异常退出。", aggregate);
+                throw aggregate;
+            }
+        }
+
+        #endregion
+
+        /// <summary>
+        /// 停止并释放当前世界的独立工作线程。
+        /// </summary>
+        protected override void DisposeManagedResources()
+        {
+            if (_workItemChannel != null)
+            {
+                _workItemChannel.Writer.Complete();
                 _cts!.Cancel();
                 try
                 {
-                    Task.WhenAll(_workerTasks!).Wait();
+                    Task.WhenAll(_workerTasks!).GetAwaiter().GetResult();
                 }
-                catch (AggregateException ex)
+                finally
                 {
-                    // worker 聚合异常不静默丢弃：无既有作业异常时记录，Dispose 路径不再上抛。
-                    Interlocked.CompareExchange(ref _firstJobException, ex, null);
+                    _cts.Dispose();
                 }
             }
-
-            _cts?.Dispose();
-            _allJobsDrained?.Dispose();
-            if (_barrierStates is not null)
-            {
-                foreach (var state in _barrierStates.Values)
-                    state.Drained.Dispose();
-                _barrierStates.Clear();
-            }
+            // 在系统回调内释放世界时，组末仍需按批次收集未处理的异常。
+            if (!_active)
+                ReleaseResults();
         }
-    }
-
-    /// <summary>
-    /// 单个作业屏障的内部状态：未完成作业数与完成事件。仅由主线程创建与查询；工作线程只更新字段（Interlocked 与事件）。
-    /// </summary>
-    internal sealed class ParallelBarrierState
-    {
-        /// <summary>
-        /// 该屏障上未完成的作业数。
-        /// </summary>
-        internal int Outstanding;
-
-        /// <summary>
-        /// 未完成作业数归零时置为有信号。
-        /// </summary>
-        internal readonly ManualResetEventSlim Drained = new(initialState: true);
-
-        /// <summary>
-        /// 该屏障上首个作业执行异常（由执行线程记录，主线程在等待该屏障排空后抛出）。
-        /// </summary>
-        internal Exception? FirstException;
     }
 }

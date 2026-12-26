@@ -15,6 +15,13 @@ namespace ExtenderApp.ECS.Accessors
         /// </summary>
         public int Count => _segmentInfo.Count;
 
+#if DEBUG
+        /// <summary>
+        /// 进入当前实体段时的结构版本。
+        /// </summary>
+        internal ulong Version => _segmentInfo.Version;
+#endif
+
         /// <summary>
         /// 使用指定的实体段信息初始化访问器。
         /// </summary>

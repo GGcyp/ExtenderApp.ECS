@@ -1,125 +1,89 @@
 using System.Runtime.CompilerServices;
-using ExtenderApp.ECS;
-using ExtenderApp.ECS.Archetypes;
 
 namespace ExtenderApp.ECS.Components
 {
     /// <summary>
-    /// 管理世界组件实例的容器。该管理器为每种世界组件类型维护一个容量为
-    /// <see cref="WorldComponentRegistry.MaxSharedCount"/> 的块数组（<see cref="ArchetypeChunk"/>），
-    /// 每个块用于存放该世界组件类型的单个实例。
-    ///
-    /// 约定：世界组件应为值类型（struct）并尽可能保持线程安全。对于写入操作（例如 Set/Remove），
-    /// 需要外部同步；而读取操作（TryGet/Get/Has）可被并发使用。
+    /// 管理当前世界的组件实例。写入和移除需要外部同步，无写入时允许并发读取。
     /// </summary>
     internal sealed class WorldComponentManager : DisposableObject
     {
         /// <summary>
-        /// 存储每个世界组件类型对应的块。数组索引对应于
-        /// <see cref="WorldComponentType.TypeIndex"/> - 1。
-        /// 每个非空项为一个已租用并初始化、包含单个世界组件实例的 <see cref="ArchetypeChunk"/>。
+        /// 按世界组件类型索引存放容器，空槽位表示当前世界没有该组件。
         /// </summary>
-        private readonly ArchetypeChunk?[] _chunks;
+        private readonly IDisposable?[] _components = new IDisposable?[WorldComponentRegistry.MaxSharedCount];
+
+        #region 写入
 
         /// <summary>
-        /// 当前已注册的世界组件类型掩码，用于快速判断某个类型是否存在。
+        /// 添加世界组件或覆盖已有容器中的值。
         /// </summary>
-        private WorldComponentMask _mask;
-
-        /// <summary>
-        /// 初始化一个新的 <see cref="WorldComponentManager"/> 实例并分配内部数组与掩码。
-        /// </summary>
-        public WorldComponentManager()
-        {
-            _chunks = new ArchetypeChunk[WorldComponentRegistry.MaxSharedCount];
-            _mask = new();
-        }
-
-        /// <summary>
-        /// 尝试添加一个世界组件实例。
-        /// 如果该类型尚未注册，则为其创建一个新的 <see cref="ArchetypeChunk"/>、初始化并存放该值；
-        /// 如果该类型已存在，则调用 <see cref="TrySetComponent{T}(in T)"/> 来设置其值。
-        /// </summary>
-        /// <typeparam name="T">世界组件的类型（建议为 struct）。</typeparam>
-        /// <param name="value">要存放的组件值。</param>
-        /// <returns>添加或设置成功返回 true；否则返回 false。</returns>
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <param name="value">要写入的组件值。</param>
+        /// <returns>写入成功时返回 true。</returns>
         public bool TryAddComponent<T>(in T value)
         {
-            var type = WorldComponentType.Create<T>();
-            if (_mask.On(type))
-                return TrySetComponent(value);
+            int index = GetArrayIndex(WorldComponentType.Create<T>());
+            var component = (WorldComponent<T>?)_components[index];
+            if (component == null)
+                _components[index] = new WorldComponent<T>(value);
+            else
+                component.Value = value;
 
-            var chunk = ArchetypeChunkProvider.GetOrCreate<T>(true).Rent();
-            chunk.Initialize(1);
-            chunk.SetComponent(0, value);
-            _chunks[GetArrayIndex(type)] = chunk;
-            _mask.Add(type);
             return true;
         }
 
         /// <summary>
-        /// 尝试设置已存在的世界组件的值。若该类型未注册或对应块不存在则返回 false。
+        /// 更新已有世界组件的值。
         /// </summary>
-        /// <typeparam name="T">世界组件的类型。</typeparam>
-        /// <param name="value">要设置的值。</param>
-        /// <returns>设置成功返回 true；否则返回 false。</returns>
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <param name="value">要写入的组件值。</param>
+        /// <returns>组件存在并已更新时返回 true。</returns>
         public bool TrySetComponent<T>(in T value)
         {
-            var type = WorldComponentType.Create<T>();
-            if (!_mask.On(type))
+            var component = (WorldComponent<T>?)_components[GetArrayIndex(WorldComponentType.Create<T>())];
+            if (component == null)
                 return false;
 
-            int index = GetArrayIndex(type);
-            var chunk = _chunks[index];
-            if (chunk == null)
-                return false;
-
-            var chunkT = chunk as ArchetypeChunk<T>;
-            chunkT?.SetComponent(0, value);
-            return chunkT != null;
-        }
-
-        /// <summary>
-        /// 尝试获取指定类型的世界组件值。
-        /// </summary>
-        /// <typeparam name="T">世界组件的类型。</typeparam>
-        /// <param name="value">当返回 true 时输出获取到的值；否则为默认值。</param>
-        /// <returns>若存在则返回 true 并通过 out 参数输出值；否则返回 false。</returns>
-        public bool TryGetComponent<T>(out T value)
-        {
-            value = default!;
-            var type = WorldComponentType.Create<T>();
-            if (!_mask.On(type))
-                return false;
-
-            var chunk = _chunks[GetArrayIndex(type)];
-            if (chunk == null)
-                return false;
-
-            var chunkT = chunk as ArchetypeChunk<T>;
-            if (chunkT == null)
-                return false;
-
-            value = chunkT.GetComponent(0);
+            component.Value = value;
             return true;
         }
 
         /// <summary>
-        /// 设置世界组件的值。如果该类型尚未注册则先添加该组件类型，然后设置值。
+        /// 设置世界组件的值，组件不存在时创建容器。
         /// </summary>
-        /// <typeparam name="T">世界组件的类型。</typeparam>
-        /// <param name="value">要设置的值。</param>
-        public void Set<T>(in T value)
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <param name="value">要写入的组件值。</param>
+        public void Set<T>(in T value) => TryAddComponent(value);
+
+        #endregion
+
+        #region 读取
+
+        /// <summary>
+        /// 尝试读取指定类型的世界组件。
+        /// </summary>
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <param name="value">读取到的组件值，组件不存在时为默认值。</param>
+        /// <returns>组件存在时返回 true。</returns>
+        public bool TryGetComponent<T>(out T value)
         {
-            if (!TryAddComponent(value))
+            var component = (WorldComponent<T>?)_components[GetArrayIndex(WorldComponentType.Create<T>())];
+            if (component == null)
             {
-                TrySetComponent(value);
+                value = default!;
+                return false;
             }
+
+            value = component.Value;
+            return true;
         }
 
         /// <summary>
-        /// 尝试获取世界组件，等同于 <see cref="TryGetComponent{T}(out T)"/>。
+        /// 尝试获取世界组件的值。
         /// </summary>
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <param name="value">获取到的组件值，组件不存在时为默认值。</param>
+        /// <returns>组件存在时返回 true。</returns>
         public bool TryGet<T>(out T value) => TryGetComponent(out value);
 
         /// <summary>
@@ -139,30 +103,9 @@ namespace ExtenderApp.ECS.Components
         /// <summary>
         /// 判断是否存在指定类型的世界组件。
         /// </summary>
-        public bool Has<T>() => _mask.On<T>();
-
-        /// <summary>
-        /// 移除指定类型的世界组件并释放其占用的块资源。
-        /// </summary>
-        /// <typeparam name="T">要移除的世界组件类型。</typeparam>
-        /// <returns>若存在并成功移除返回 true；否则返回 false。</returns>
-        public bool Remove<T>()
-        {
-            var type = WorldComponentType.Create<T>();
-            if (!_mask.On(type))
-                return false;
-
-            int index = GetArrayIndex(type);
-            var chunk = _chunks[index];
-            if (chunk != null)
-            {
-                chunk.Return();
-                _chunks[index] = null;
-            }
-
-            _mask.Remove(type);
-            return true;
-        }
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <returns>对应槽位已有容器时返回 true。</returns>
+        public bool Has<T>() => _components[GetArrayIndex(WorldComponentType.Create<T>())] != null;
 
         /// <summary>
         /// 将世界组件类型的 TypeIndex 转换为内部数组索引（TypeIndex 从 1 开始，
@@ -173,22 +116,42 @@ namespace ExtenderApp.ECS.Components
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static int GetArrayIndex(WorldComponentType type) => type.TypeIndex - 1;
 
+        #endregion
+
+        #region 移除与释放
+
         /// <summary>
-        /// 释放管理的托管资源：归还并清空所有已租用的块。
+        /// 移除指定类型的世界组件并释放当前值持有的资源。
+        /// </summary>
+        /// <typeparam name="T">世界组件类型。</typeparam>
+        /// <returns>找到并移除组件时返回 true。</returns>
+        public bool Remove<T>()
+        {
+            int index = GetArrayIndex(WorldComponentType.Create<T>());
+            var component = _components[index];
+            if (component == null)
+                return false;
+
+            _components[index] = null;
+            component.Dispose();
+            return true;
+        }
+
+        /// <summary>
+        /// 释放当前世界仍持有的所有组件。
         /// </summary>
         protected override void DisposeManagedResources()
         {
-            for (int i = 0; i < _chunks.Length; i++)
+            for (int i = 0; i < _components.Length; i++)
             {
-                var chunk = _chunks[i];
-                if (chunk != null)
-                {
-                    chunk.Return();
-                    _chunks[i] = null;
-                }
+                var component = _components[i];
+                _components[i] = null;
+                component?.Dispose();
             }
 
             base.DisposeManagedResources();
         }
+
+        #endregion
     }
 }

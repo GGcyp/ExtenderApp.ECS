@@ -10,71 +10,23 @@ using Xunit;
 namespace ECSTest;
 
 /// <summary>
-/// 作业屏障（前置依赖）测试：声明依赖屏障的主线程系统，在其运行前框架会等待该屏障上的并行作业全部完成。
-/// 显式启用异步提交，验证指定屏障完成后方可读取作业结果，以及无关屏障不阻塞消费者。
+/// 验证主线程消费者等待已声明的作业依赖，且不受无关作业阻塞。
 /// </summary>
 public sealed class WorldSystemBarrierTests
 {
-    /// <summary>屏障标记类型（空结构体，仅作编译期标识）。</summary>
-    private struct PhysicsBarrier
-    {
-    }
-
     /// <summary>
-    /// 常规屏障测试的实体数量，覆盖多个原型分块。
+    /// 常规依赖测试的实体数量，覆盖多个原型分块。
     /// </summary>
     private const int EntityCount = 5000;
 
     /// <summary>
-    /// 快屏障消费者用于释放慢作业的信号。
+    /// 快作业消费者用于释放慢作业的信号。
     /// </summary>
     private static ManualResetEventSlim? releaseSlowJob;
 
-    /// <summary>第二个屏障标记类型。</summary>
-    private struct AudioBarrier
-    {
-    }
-
-    /// <summary>从未提交作业的屏障标记类型（用于验证空屏障静默跳过）。</summary>
-    private struct UnusedBarrier
-    {
-    }
-
-    /// <summary>链式依赖第 1 级屏障。</summary>
-    private struct StageOneBarrier
-    {
-    }
-
-    /// <summary>链式依赖第 2 级屏障。</summary>
-    private struct StageTwoBarrier
-    {
-    }
-
-    /// <summary>链式依赖第 3 级屏障。</summary>
-    private struct StageThreeBarrier
-    {
-    }
-
-    /// <summary>链式依赖第 4 级屏障。</summary>
-    private struct StageFourBarrier
-    {
-    }
-
     /// <summary>
-    /// 无关的慢作业屏障。
+    /// 并行作业：把每个实体的 TestPosition.X 加 1；休眠放大竞态窗口。
     /// </summary>
-    private struct SlowBarrier
-    {
-    }
-
-    /// <summary>
-    /// 消费者依赖的快作业屏障。
-    /// </summary>
-    private struct FastBarrier
-    {
-    }
-
-    /// <summary>并行作业：把每个实体的 TestPosition.X 加 1；休眠放大竞态窗口。</summary>
     private struct IncrementXJob : IParallelSystem
     {
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
@@ -84,7 +36,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>并行作业：把每个实体的 TestPosition.Y 加 1。</summary>
+    /// <summary>
+    /// 并行作业：把每个实体的 TestPosition.Y 加 1。
+    /// </summary>
     private struct IncrementYJob : IParallelSystem
     {
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
@@ -94,7 +48,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>提交系统：每帧把并行作业挂到 PhysicsBarrier。</summary>
+    /// <summary>
+    /// 每帧提交 X 增量作业。
+    /// </summary>
     private struct SubmitJobSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext)
@@ -105,9 +61,13 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 提交位置横坐标增量作业。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, PhysicsBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob>();
         }
 
         public void OnStop()
@@ -119,7 +79,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>提交系统：每帧把两个并行作业分别挂到 PhysicsBarrier 与 AudioBarrier。</summary>
+    /// <summary>
+    /// 提交两个写入同一组件的作业，让 Y 等待 X 完成。
+    /// </summary>
     private struct SubmitTwoJobsSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext)
@@ -130,10 +92,14 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 将横坐标更新句柄传给纵坐标作业，避免整值写回相互覆盖。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, PhysicsBarrier>();
-            updateContext.AddParallelSystem<IncrementYJob, AudioBarrier>();
+            var x = updateContext.AddParallelSystem<IncrementXJob>();
+            updateContext.AddParallelSystem<IncrementYJob>(x);
         }
 
         public void OnStop()
@@ -145,7 +111,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>读取系统：记录本帧观察到的 X/Y 最小值（若屏障等待生效，作业必然已完成）。</summary>
+    /// <summary>
+    /// 读取系统：记录本帧观察到的 X/Y 最小值（若依赖等待生效，作业必然已完成）。
+    /// </summary>
     private struct ReadAfterJobSystem : ISystem
     {
         public static int Runs;
@@ -202,7 +170,9 @@ public sealed class WorldSystemBarrierTests
         return ((int)minX, (int)minY);
     }
 
-    /// <summary>链式第 1 个系统：提交 X+1 作业到 StageOneBarrier。</summary>
+    /// <summary>
+    /// 依赖链第 1 个系统，提交第一次 X 更新。
+    /// </summary>
     private struct SubmitFirstJobSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext)
@@ -213,9 +183,13 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 提交依赖链的第一个作业。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<IncrementXJob, StageOneBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob>();
         }
 
         public void OnStop()
@@ -227,7 +201,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>链式第 2 个系统：依赖 StageOneBarrier；观察 X 后提交 X+1 作业到 StageTwoBarrier。</summary>
+    /// <summary>
+    /// 依赖链第 2 个系统，读取 X 后再次更新 X。
+    /// </summary>
     private struct MiddleOneSystem : ISystem
     {
         public static int Runs;
@@ -241,11 +217,15 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 读取第一批结果并提交第二次横坐标更新。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
             Runs++;
             ObservedMinX = QueryMinXY(ref updateContext).MinX;
-            updateContext.AddParallelSystem<IncrementXJob, StageTwoBarrier>();
+            updateContext.AddParallelSystem<IncrementXJob>();
         }
 
         public void OnStop()
@@ -257,7 +237,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>链式第 3 个系统：依赖 StageTwoBarrier；观察 X 后提交 Y+1 作业到 StageThreeBarrier。</summary>
+    /// <summary>
+    /// 依赖链第 3 个系统，读取 X 后更新 Y。
+    /// </summary>
     private struct MiddleTwoSystem : ISystem
     {
         public static int Runs;
@@ -271,11 +253,15 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 读取横坐标并提交第一次纵坐标更新。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
             Runs++;
             ObservedMinX = QueryMinXY(ref updateContext).MinX;
-            updateContext.AddParallelSystem<IncrementYJob, StageThreeBarrier>();
+            updateContext.AddParallelSystem<IncrementYJob>();
         }
 
         public void OnStop()
@@ -287,7 +273,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>链式第 4 个系统：依赖 StageThreeBarrier；观察 Y 后提交 Y+1 作业到 StageFourBarrier。</summary>
+    /// <summary>
+    /// 依赖链第 4 个系统，读取 Y 后再次更新 Y。
+    /// </summary>
     private struct MiddleThreeSystem : ISystem
     {
         public static int Runs;
@@ -301,11 +289,15 @@ public sealed class WorldSystemBarrierTests
         {
         }
 
+        /// <summary>
+        /// 读取纵坐标并提交第二次纵坐标更新。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
             Runs++;
             ObservedMinY = QueryMinXY(ref updateContext).MinY;
-            updateContext.AddParallelSystem<IncrementYJob, StageFourBarrier>();
+            updateContext.AddParallelSystem<IncrementYJob>();
         }
 
         public void OnStop()
@@ -317,7 +309,9 @@ public sealed class WorldSystemBarrierTests
         }
     }
 
-    /// <summary>链式第 5 个系统（最终读取）：依赖 StageFourBarrier；观察最终的 X、Y。</summary>
+    /// <summary>
+    /// 依赖链第 5 个系统，读取最终的 X 和 Y。
+    /// </summary>
     private struct FinalChainReadSystem : ISystem
     {
         public static int Runs;
@@ -348,7 +342,7 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 等待快屏障消费者释放后才完成的慢作业。
+    /// 等待快作业消费者释放后才完成的慢作业。
     /// </summary>
     private struct SlowJob : IParallelSystem
     {
@@ -369,14 +363,14 @@ public sealed class WorldSystemBarrierTests
         public SlowJob(ManualResetEventSlim release) => _release = release;
 
         /// <summary>
-        /// 等待快屏障消费者释放信号并更新 X。
+        /// 等待快作业消费者释放信号并更新 X。
         /// </summary>
         /// <param name="queryResult">待处理的实体查询结果。</param>
         /// <param name="updateContext">作业更新上下文。</param>
         public void OnUpdate(JobEntityQuery queryResult, ref SystemUpdateContext updateContext)
         {
             if (!_release.Wait(TimeSpan.FromSeconds(5)))
-                throw new TimeoutException("快屏障消费者未运行，慢作业无法完成。");
+                throw new TimeoutException("快作业消费者未运行，慢作业无法完成。");
 
             queryResult.ForEach((ref TestPosition position) => position.X += 1f);
             Interlocked.Increment(ref Completed);
@@ -413,13 +407,13 @@ public sealed class WorldSystemBarrierTests
         }
 
         /// <summary>
-        /// 提交需要独立等待的两个屏障作业。
+        /// 提交需要独立等待的两个依赖作业。
         /// </summary>
         /// <param name="updateContext">系统更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
         {
-            updateContext.AddParallelSystem<SlowJob, SlowBarrier>(new SlowJob(releaseSlowJob!));
-            updateContext.AddParallelSystem<FastJob, FastBarrier>();
+            updateContext.AddParallelSystem<SlowJob>(new SlowJob(releaseSlowJob!));
+            updateContext.AddParallelSystem<FastJob>();
         }
 
         public void OnStop()
@@ -432,7 +426,7 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 仅读取快屏障结果，并释放尚未完成的慢作业。
+    /// 仅读取快作业结果，并释放尚未完成的慢作业。
     /// </summary>
     private struct FastDependentReadSystem : ISystem
     {
@@ -487,7 +481,7 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 读取系统注册时声明依赖 PhysicsBarrier：运行前必须等到 X 加 1 的作业完成。
+    /// 读取系统注册时声明依赖 IncrementXJob：运行前必须等到 X 加 1 的作业完成。
     /// </summary>
     [Fact]
     public void System_WithSingleBarrier_ObservesCompletedJob()
@@ -495,10 +489,10 @@ public sealed class WorldSystemBarrierTests
         ReadAfterJobSystem.Runs = 0;
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
         world.AddDefaultFrameSystem<SubmitJobSystem>();
-        world.AddDefaultFrameSystem<ReadAfterJobSystem, PhysicsBarrier>();
+        world.AddDefaultFrameSystem<ReadAfterJobSystem>().DependsOn<IncrementXJob>();
         world.InitializeSystems();
         world.StartSystems();
 
@@ -515,7 +509,7 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 读取系统注册时声明依赖两个屏障：运行前必须等到两个屏障上的作业都完成。
+    /// 同一位置组件的两个写者按顺序执行，消费者等待两项结果。
     /// </summary>
     [Fact]
     public void System_WithMultipleBarriers_ObservesAllCompletedJobs()
@@ -523,10 +517,10 @@ public sealed class WorldSystemBarrierTests
         ReadAfterJobSystem.Runs = 0;
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
         world.AddDefaultFrameSystem<SubmitTwoJobsSystem>();
-        world.AddDefaultFrameSystem<ReadAfterJobSystem, PhysicsBarrier, AudioBarrier>();
+        world.AddDefaultFrameSystem<ReadAfterJobSystem>().DependsOn<IncrementXJob>().DependsOn<IncrementYJob>();
         world.InitializeSystems();
         world.StartSystems();
 
@@ -544,7 +538,34 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 声明依赖的屏障本帧从未提交作业：静默跳过等待，系统照常运行。
+    /// 同一作业同时声明必需和可选时，缺少提交必须阻止消费者运行。
+    /// </summary>
+    /// <param name="optionalFirst">是否先声明可选依赖。</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingRequiredJobBlocksConsumer(bool optionalFirst)
+    {
+        ReadAfterJobSystem.Runs = 0;
+        using var world = new World(new WorldOptions
+        {
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled
+        });
+        var consumer = world.AddDefaultFrameSystem<ReadAfterJobSystem>();
+        if (optionalFirst)
+            consumer.DependsOnIfSubmitted<IncrementXJob>().DependsOn<IncrementXJob>();
+        else
+            consumer.DependsOn<IncrementXJob>().DependsOnIfSubmitted<IncrementXJob>();
+        world.InitializeSystems();
+        world.StartSystems();
+        var error = Assert.Throws<AggregateException>(() => world.Update(1f / 60f));
+        var missing = Assert.IsType<InvalidOperationException>(Assert.Single(error.InnerExceptions));
+        Assert.Contains(nameof(IncrementXJob), missing.Message);
+        Assert.Equal(0, ReadAfterJobSystem.Runs);
+    }
+
+    /// <summary>
+    /// 未提交可选作业时，系统照常运行。
     /// </summary>
     [Fact]
     public void System_WithNeverSubmittedBarrier_StillRuns()
@@ -552,9 +573,9 @@ public sealed class WorldSystemBarrierTests
         ReadAfterJobSystem.Runs = 0;
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
-        world.AddDefaultFrameSystem<ReadAfterJobSystem, UnusedBarrier>();
+        world.AddDefaultFrameSystem<ReadAfterJobSystem>().DependsOnIfSubmitted<IncrementXJob>();
         world.InitializeSystems();
         world.StartSystems();
 
@@ -567,7 +588,7 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 五个系统链式依赖：每个系统等待上一级屏障的作业完成后运行，验证结果后再提交下一级作业。
+    /// 五个系统链式依赖：每个系统等待上一级依赖的作业完成后运行，验证结果后再提交下一级作业。
     /// 初始 X=1、Y=1；预期链上依次观察到 X=2、X=3、Y=2，最终 X=3、Y=3。
     /// </summary>
     [Fact]
@@ -580,13 +601,13 @@ public sealed class WorldSystemBarrierTests
 
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
         world.AddDefaultFrameSystem<SubmitFirstJobSystem>();
-        world.AddDefaultFrameSystem<MiddleOneSystem, StageOneBarrier>();
-        world.AddDefaultFrameSystem<MiddleTwoSystem, StageTwoBarrier>();
-        world.AddDefaultFrameSystem<MiddleThreeSystem, StageThreeBarrier>();
-        world.AddDefaultFrameSystem<FinalChainReadSystem, StageFourBarrier>();
+        world.AddDefaultFrameSystem<MiddleOneSystem>().DependsOn<IncrementXJob>();
+        world.AddDefaultFrameSystem<MiddleTwoSystem>().DependsOn<IncrementXJob>();
+        world.AddDefaultFrameSystem<MiddleThreeSystem>().DependsOn<IncrementYJob>();
+        world.AddDefaultFrameSystem<FinalChainReadSystem>().DependsOn<IncrementYJob>();
         world.InitializeSystems();
         world.StartSystems();
 
@@ -611,7 +632,7 @@ public sealed class WorldSystemBarrierTests
     }
 
     /// <summary>
-    /// 验证快屏障消费者不等待无关慢作业，且组结束前完成所有作业。
+    /// 验证快作业消费者不等待无关慢作业，且组结束前完成所有作业。
     /// </summary>
     [Fact]
     public void System_WaitingOnFastBarrier_DoesNotWaitForSlowBarrier()
@@ -623,7 +644,7 @@ public sealed class WorldSystemBarrierTests
         using var release = new ManualResetEventSlim();
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
             JobTimeoutMs = 15000,
         });
         releaseSlowJob = release;
@@ -631,7 +652,7 @@ public sealed class WorldSystemBarrierTests
         try
         {
             world.AddDefaultFrameSystem<SubmitSlowThenFastSystem>();
-            world.AddDefaultFrameSystem<FastDependentReadSystem, FastBarrier>();
+            world.AddDefaultFrameSystem<FastDependentReadSystem>().DependsOn<FastJob>();
             world.InitializeSystems();
             world.StartSystems();
             var entity = world.CreateEntity(new TestPosition { X = 1f, Y = 1f });

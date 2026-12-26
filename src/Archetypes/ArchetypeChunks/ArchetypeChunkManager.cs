@@ -17,13 +17,6 @@ namespace ExtenderApp.ECS.Archetypes
         private const int DefaultListSize = Settings.DefaultArchetypeChunkListSize;
 
         /// <summary>
-        /// 按当前已有块数量计算下一次扩容或新块应使用的容量。
-        /// </summary>
-        /// <param name="currentCount">当前块数量。</param>
-        /// <returns>下一档容量。</returns>
-        private static int GetNextSize(int currentCount) => Settings.GetNextArchetypeChunkSize(currentCount);
-
-        /// <summary>
         /// 每个组件列对应的块提供器数组。
         /// </summary>
         private readonly ArchetypeChunkProvider[] _archetypeChunkProviders;
@@ -83,32 +76,23 @@ namespace ExtenderApp.ECS.Archetypes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ArchetypeChunk? GetHead(int columnIndex) => _columns[columnIndex]?.Count > 0 ? _columns[columnIndex]?[0] : null;
 
-        #region Add
+        #region 追加
 
         /// <summary>
-        /// 在实体表中追加一行，并在每一组件列中分配对应槽位（无句柄）。 分配成功后递增世界结构版本，并把新版本号盖到所涉及的块上。
+        /// 追加一个无句柄实体，并在各组件列的同一段内分配槽位。
         /// </summary>
         /// <param name="entity">要登记的实体。</param>
-        /// <param name="globalIndex">输出分配到的实体全局行号。</param>
+        /// <param name="globalIndex">分配到的全局行号。</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddEntity(Entity entity, out int globalIndex)
-        {
-            _svManager.IncrementStructureVersion();
-            Entities.StampVersion = _svManager.StructureVersion;
-            Entities.AddToSegment(entity, null, out globalIndex);
-
-            int capacity = GetNextSize(Entities.Count - 1);
-
-            for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
-                AddToColumn(columnIndex, capacity);
-        }
+            => AddEntity(entity, null, out globalIndex);
 
         /// <summary>
-        /// 在实体表中追加一行，并在每一组件列中分配槽位，同时可携带组件句柄。 分配成功后递增世界结构版本，并把新版本号盖到所涉及的块上。
+        /// 追加一个实体及其可选句柄，并按实体段号同步各组件列。
         /// </summary>
         /// <param name="entity">要登记的实体。</param>
         /// <param name="handle">可选的组件句柄。</param>
-        /// <param name="globalIndex">输出分配到的实体全局行号。</param>
+        /// <param name="globalIndex">分配到的全局行号。</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AddEntity(Entity entity, ComponentHandle? handle, out int globalIndex)
         {
@@ -117,155 +101,148 @@ namespace ExtenderApp.ECS.Archetypes
 
             _svManager.IncrementStructureVersion();
             Entities.StampVersion = _svManager.StructureVersion;
-            Entities.AddToSegment(entity, handle, out globalIndex);
-
-            int capacity = GetNextSize(Entities.Count - 1);
-            for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
-                AddToColumn(columnIndex, capacity);
+            int segmentIndex = Entities.AddToSegment(entity, handle, out globalIndex, out int localIndex);
+            AddToColumns(segmentIndex, localIndex, 1);
         }
 
         /// <summary>
-        /// 批量在实体表中追加多行，并在各列中分配槽位（无句柄）。 分配成功后按数量递增世界结构版本，并把新版本号盖到所涉及的块上。
+        /// 按实体段批量追加无句柄实体，并同步各组件列的槽位。
         /// </summary>
-        /// <param name="entities">待追加的实体集合。</param>
-        /// <param name="globalIndexSpan">输出各行分配到的全局行号。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        /// <param name="entities">待追加的实体。</param>
+        /// <param name="globalIndexSpan">接收各实体的全局行号。</param>
         public void AddEntityRange(Span<Entity> entities, Span<int> globalIndexSpan)
-        {
-            int count = entities.Length;
-            if (count == 0)
-                return;
-
-            _svManager.IncrementStructureVersion(count);
-            Entities.StampVersion = _svManager.StructureVersion;
-            Entities.AddToSegmentRange(entities, globalIndexSpan, count, out _);
-
-            for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
-                AddToColumns(columnIndex, count);
-        }
+            => AddEntityRangeCore(entities, globalIndexSpan, default);
 
         /// <summary>
-        /// 批量在实体表中追加多行，并在各列中分配槽位，同时写入句柄数组。 分配成功后按数量递增世界结构版本，并把新版本号盖到所涉及的块上。
+        /// 批量登记实体及其句柄，并在各组件列分配对应槽位。
         /// </summary>
-        /// <param name="entities">待追加的实体集合。</param>
-        /// <param name="globalIndexSpan">输出各行分配到的全局行号。</param>
-        /// <param name="handles">与各实体对齐的句柄数组。</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        /// <param name="entities">待追加的实体。</param>
+        /// <param name="globalIndexSpan">接收各实体的全局行号。</param>
+        /// <param name="handles">与实体逐行对应的组件句柄。</param>
         public void AddEntityRange(Span<Entity> entities, Span<int> globalIndexSpan, Span<ComponentHandle?> handles)
         {
-            int count = entities.Length;
-            if (count == 0)
+            if (entities.IsEmpty)
                 return;
 
             foreach (var handle in handles)
                 if (handle != null)
                     handle.Manager = this;
 
-            _svManager.IncrementStructureVersion(count);
+            AddEntityRangeCore(entities, globalIndexSpan, handles[..entities.Length]);
+        }
+
+        /// <summary>
+        /// 整批更新一次结构版本。空原型先写完实体段再按列分配，已有实体时逐段同步回填。
+        /// </summary>
+        /// <param name="entities">待追加的实体。</param>
+        /// <param name="globalIndexSpan">接收各实体的全局行号。</param>
+        /// <param name="handles">与实体对应的组件句柄，无句柄时为空。</param>
+        private void AddEntityRangeCore(Span<Entity> entities, Span<int> globalIndexSpan, Span<ComponentHandle?> handles)
+        {
+            if (entities.IsEmpty)
+                return;
+
+            _svManager.IncrementStructureVersion(entities.Length);
             Entities.StampVersion = _svManager.StructureVersion;
-            Entities.AddToSegmentRange(entities, globalIndexSpan, handles, count, out _);
+            bool wasEmpty = Entities.Count == 0;
+            while (!entities.IsEmpty)
+            {
+                int segmentIndex = Entities.AddToSegmentRange(entities, globalIndexSpan, handles,
+                    out int localIndex, out int addCount);
+                if (!wasEmpty)
+                    AddToColumns(segmentIndex, localIndex, addCount);
+                entities = entities[addCount..];
+                globalIndexSpan = globalIndexSpan[addCount..];
+                if (!handles.IsEmpty)
+                    handles = handles[addCount..];
+            }
 
+            if (wasEmpty)
+                PopulateEmptyColumns();
+        }
+
+        /// <summary>
+        /// 空原型的实体段全部写入后，按列依次分配各段实际占用的槽位。
+        /// </summary>
+        private void PopulateEmptyColumns()
+        {
+            var segments = Entities.Span;
             for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
-                AddToColumns(columnIndex, count);
-        }
-
-        /// <summary>
-        /// 在指定列追加一个空槽位；若当前列无块则从提供器租新块并挂入列表。 槽位分配后把当前结构版本号盖到该块上。
-        /// </summary>
-        /// <param name="columnIndex">列索引。</param>
-        /// <param name="capacity">新建块时使用的容量。</param>
-        private void AddToColumn(int columnIndex, int capacity)
-        {
-            if (!TryGetChunkListForColumn(columnIndex, out var chunkList))
-                return;
-
-            ArchetypeChunk? chunk;
-            // 若该列尚无块，从提供器租一块新块并加入列表
-            if (chunkList.Count == 0)
             {
-                var provider = _archetypeChunkProviders[columnIndex];
-                chunk = provider.Rent();
-                chunk.Initialize(capacity);
-                chunkList.Add(chunk);
-            }
-            else
-                chunk = chunkList[0];
-
-            while (chunk != null)
-            {
-                if (chunk.TryAdd())
-                {
-                    chunk.Version = _svManager.StructureVersion;
-                    return;
-                }
-
-                if (chunk.Next == null)
-                {
-                    chunk = chunk.RentAndSetNext(capacity);
-                    chunkList.Add(chunk);
-                }
-                else
-                    chunk = chunk.Next;
-            }
-        }
-
-        /// <summary>
-        /// 在指定列连续追加多个空槽位。
-        /// </summary>
-        /// <param name="columnIndex">列索引。</param>
-        /// <param name="count">要追加的槽位数。</param>
-        /// <remarks>新块容量仍由 <see cref="GetNextSize" /> 与设置项决定（默认基准 2048）。</remarks>
-        private void AddToColumns(int columnIndex, int count)
-        {
-            if (!TryGetChunkListForColumn(columnIndex, out var chunkList))
-                return;
-
-            ArchetypeChunk? chunk;
-            int capacity = GetNextSize(Math.Max(0, chunkList.Count - 1));
-            if (chunkList.Count == 0)
-            {
-                var provider = _archetypeChunkProviders[columnIndex];
-                chunk = provider.Rent();
-                chunk.Initialize(capacity);
-                chunkList.Add(chunk);
-            }
-            else
-                chunk = chunkList[0];
-
-            while (chunk != null && count > 0)
-            {
-                chunk.TryAdds(count, out int addCount);
-                if (addCount <= 0)
-                {
-                    // 块已满：推进到下一块，无下一块则新建
-                    chunk = chunk.Next ?? RentNextColumnChunk(chunkList, ref capacity, ref chunk);
+                var chunks = _columns[columnIndex];
+                if (chunks == null)
                     continue;
-                }
 
-                chunk.Version = _svManager.StructureVersion;
-                count -= addCount;
-
-                if (count > 0)
+                for (int segmentIndex = 0; segmentIndex < segments.Length; segmentIndex++)
                 {
-                    // 本块只能容纳部分请求：推进到下一块继续
-                    chunk = chunk.Next ?? RentNextColumnChunk(chunkList, ref capacity, ref chunk);
+                    var chunk = segmentIndex < chunks.Count
+                        ? chunks[segmentIndex]
+                        : RentColumnChunk(columnIndex, chunks, segmentIndex);
+
+                    int count = segments[segmentIndex].Count;
+                    if (chunk.Count != 0 || !chunk.TryAdds(count, out int added) || added != count)
+                        throw new InvalidOperationException($"组件列 {columnIndex} 的块与实体段 {segmentIndex} 的追加范围不一致。");
+
+                    chunk.Version = Entities.StampVersion;
                 }
             }
         }
 
         /// <summary>
-        /// 在指定列的块列表尾部租用并链接一个新块（供批量列填充使用）。
+        /// 按实体段号直接定位各列的块，追加相同行区间并更新块版本。
         /// </summary>
-        private ArchetypeChunk RentNextColumnChunk(ArchetypeChunkList chunkList, ref int capacity, ref ArchetypeChunk? previous)
+        /// <param name="segmentIndex">实体段及对应列块的下标。</param>
+        /// <param name="localIndex">本次追加的段内起始行号。</param>
+        /// <param name="count">本次在该段追加的行数。</param>
+        private void AddToColumns(int segmentIndex, int localIndex, int count)
         {
-            capacity = GetNextSize(chunkList.Count);
-            ArchetypeChunk chunk = previous!.RentAndSetNext(capacity);
-            chunkList.Add(chunk);
-            previous = chunk;
+            for (int columnIndex = 0; columnIndex < _columns.Length; columnIndex++)
+            {
+                var chunks = _columns[columnIndex];
+                if (chunks == null)
+                    continue;
+
+                var chunk = segmentIndex < chunks.Count
+                    ? chunks[segmentIndex]
+                    : RentColumnChunk(columnIndex, chunks, segmentIndex);
+
+                bool appended = chunk.Count == localIndex && (count == 1
+                    ? chunk.TryAdd()
+                    : chunk.TryAdds(count, out int added) && added == count);
+                if (!appended)
+                    throw new InvalidOperationException($"组件列 {columnIndex} 的块与实体段 {segmentIndex} 的追加范围不一致。");
+
+                chunk.Version = Entities.StampVersion;
+            }
+        }
+
+        /// <summary>
+        /// 按目标段的容量创建列首块或链接新尾块，并登记到列块列表。
+        /// </summary>
+        /// <param name="columnIndex">组件列下标。</param>
+        /// <param name="chunks">该列已有的块列表。</param>
+        /// <param name="segmentIndex">待创建的块对应的实体段下标。</param>
+        /// <returns>与新实体段对应的列块。</returns>
+        private ArchetypeChunk RentColumnChunk(int columnIndex, ArchetypeChunkList chunks, int segmentIndex)
+        {
+            if (segmentIndex != chunks.Count)
+                throw new InvalidOperationException($"组件列 {columnIndex} 在实体段 {segmentIndex} 之前缺少列块。");
+
+            int capacity = Settings.GetNextArchetypeChunkSize(segmentIndex);
+            ArchetypeChunk chunk;
+            if (segmentIndex == 0)
+            {
+                chunk = _archetypeChunkProviders[columnIndex].Rent();
+                chunk.Initialize(capacity);
+            }
+            else
+                chunk = chunks[segmentIndex - 1].RentAndSetNext(capacity);
+
+            chunks.Add(chunk);
             return chunk;
         }
 
-        #endregion Add
+        #endregion
 
         #region Remove
 
@@ -495,7 +472,7 @@ namespace ExtenderApp.ECS.Archetypes
         #region ComponentHandle
 
         /// <summary>
-        /// 根据全局行号获取该位置上的组件访问句柄；若尚无句柄则租用并写入，同时建立映射。
+        /// 根据全局行号获取组件句柄，首次访问时在原段上建立句柄数组与行映射。
         /// </summary>
         /// <param name="globalIndex">实体全局行号。</param>
         /// <param name="handle">输出的组件句柄。</param>
@@ -506,12 +483,13 @@ namespace ExtenderApp.ECS.Archetypes
             handle = default!;
             if (Entities.TryFindLocalIndexForGlobalIndex(globalIndex, out int localIndex, out int chunkIndex))
             {
-                var segment = Entities.Span[chunkIndex];
-                var existingHandle = segment.ComponentHandles[localIndex];
+                ref var segment = ref Entities.Span[chunkIndex];
+                var handles = segment.GetOrCreateComponentHandles();
+                var existingHandle = handles[localIndex];
                 if (existingHandle == null)
                 {
                     existingHandle = handlePool.Rent();
-                    segment.ComponentHandles[localIndex] = existingHandle;
+                    handles[localIndex] = existingHandle;
                 }
 
                 handle = existingHandle;
@@ -583,6 +561,13 @@ namespace ExtenderApp.ECS.Archetypes
                 columnIndex++;
             }
 
+            ref var info = ref Entities.Span[chunkIndex];
+            var entity = info.Entities[localIndex];
+            var handle = info.ComponentHandles?[localIndex];
+            // 目标段需要接收句柄时，先完成租用，再删除源列与源行。
+            ref var newInfo = ref newManager.Entities.Span[newChunkIndex];
+            var targetHandles = handle == null ? newInfo.ComponentHandles : newInfo.GetOrCreateComponentHandles();
+
             columnIndex = 0;
             foreach (var oldChunkList in _columns)
             {
@@ -598,23 +583,21 @@ namespace ExtenderApp.ECS.Archetypes
                 columnIndex++;
             }
 
-            ref var info = ref Entities.Span[chunkIndex];
-            var entity = info.Entities[localIndex];
-            var handle = info.ComponentHandles[localIndex];
             // 版本在目标侧槽位分配（AddEntity）时已递增；这里仅把当前版本盖到源段与目标段，使 SkipUnchanged 可见（源侧不重复计数）。
             Entities.StampVersion = _svManager.StructureVersion;
             Entities.TryRemoveFromSegment(oldGlobalIndex, out _, out _, out _, out entityRowSwapEntity, out _);
 
-            ref var newInfo = ref newManager.Entities.Span[newChunkIndex];
             newInfo.Entities[newLocalIndex] = entity;
             newInfo.Version = _svManager.StructureVersion;
 
             // 覆盖目标槽位前归还残留的旧句柄，避免泄漏（该旧句柄可能由先前移除/搬移的实体遗留）
-            var oldHandle = newInfo.ComponentHandles[newLocalIndex];
-            if (oldHandle != null && !ReferenceEquals(oldHandle, handle))
-                oldHandle.Return();
-
-            newInfo.ComponentHandles[newLocalIndex] = handle;
+            if (targetHandles != null)
+            {
+                var oldHandle = targetHandles[newLocalIndex];
+                if (oldHandle != null && !ReferenceEquals(oldHandle, handle))
+                    oldHandle.Return();
+                targetHandles[newLocalIndex] = handle;
+            }
 
             if (handle != null)
             {

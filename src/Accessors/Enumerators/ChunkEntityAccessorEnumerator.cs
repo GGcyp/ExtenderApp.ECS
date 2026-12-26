@@ -98,6 +98,22 @@ namespace ExtenderApp.ECS.Accessors
             _count = end < segmentInfoList.Count ? end : segmentInfoList.Count;
         }
 
+#if DEBUG
+        /// <summary>
+        /// 检查当前实体段在遍历期间是否被移除或发生结构变更。
+        /// </summary>
+        /// <exception cref="InvalidOperationException">当前实体段已失效。</exception>
+        internal void ValidateCurrentSegment()
+        {
+            if (Current.Count == 0)
+                return;
+
+            int index = _segmentIndex - 1;
+            if (index >= _list.Count || _list[index].Version != Current.Version)
+                throw new InvalidOperationException($"遍历期间实体段 {index} 发生结构变更，请使用 CommandBuffer 延迟修改。");
+        }
+#endif
+
         /// <summary>
         /// 推进到下一个包含实体的段并设置 <see cref="Current" />；无更多段时返回 false。
         /// </summary>
@@ -107,8 +123,17 @@ namespace ExtenderApp.ECS.Accessors
             while (true)
             {
                 if (_segmentIndex >= _count)
+                {
+#if DEBUG
+                    Current = default;
+#endif
                     return false;
+                }
 
+#if DEBUG
+                if (_segmentIndex >= _list.Count)
+                    throw new InvalidOperationException($"遍历期间实体段 {_segmentIndex} 已被移除，请使用 CommandBuffer 延迟修改。");
+#endif
                 var segmentInfo = _list[_segmentIndex];
                 if (segmentInfo.Count > 0 && segmentInfo.MatchesVersion(_version))
                 {

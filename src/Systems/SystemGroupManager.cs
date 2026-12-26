@@ -74,53 +74,21 @@ namespace ExtenderApp.ECS.Systems
         public void AddSystemGroup(SystemSchedulerGroup group) => _extraGroups.Add(group);
 
         /// <summary>
-        /// 按组名将系统注册到对应的内置组之一。
+        /// 将系统注册到指定内置组。
         /// </summary>
-        /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
-        /// <param name="name">须为 <see cref="WorldSystemGroupNames" /> 中之一。</param>
-        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
-        /// <exception cref="ArgumentException">当 <paramref name="name" /> 不是已知的内置组名时抛出。</exception>
-        public void AddSystem<TSystem>(string name, params Type[]? afterBarriers) where TSystem : ISystem, new()
-            => AddSystem<TSystem>(name, new SystemConfig { AfterBarriers = afterBarriers });
-
-        /// <summary>
-        /// 按完整调度配置将系统注册到指定的内置组之一。
-        /// </summary>
-        /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
-        /// <param name="name">须为 <see cref="WorldSystemGroupNames" /> 中之一。</param>
-        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
-        /// <exception cref="ArgumentException">当 <paramref name="name" /> 不是已知的内置组名时抛出。</exception>
-        public void AddSystem<TSystem>(string name, in SystemConfig config) where TSystem : ISystem, new()
+        /// <typeparam name="TSystem">主线程系统类型。</typeparam>
+        /// <param name="name">内置组名称。</param>
+        /// <param name="config">系统调度配置。</param>
+        /// <returns>可继续配置依赖的系统句柄。</returns>
+        public SystemHandle AddSystem<TSystem>(string name, in SystemConfig config) where TSystem : ISystem, new()
         {
-            SystemSchedulerContext<TSystem> context = new(new TSystem(), typeof(TSystem).Name, null, config);
             if (name == WorldSystemGroupNames.DefaultGroup)
-                _defaultFrameGroup.AddSystem(context);
-            else if (name == WorldSystemGroupNames.PresentationGroup)
-                _presentationFrameGroup.AddSystem(context);
-            else if (name == WorldSystemGroupNames.FixedGroup)
-                _fixedGroup.AddSystem(context);
-            else
-                throw new ArgumentException($"不存在名为“{name}”的系统组。", nameof(name));
-        }
-
-        /// <summary>
-        /// 向固定步长组注册系统（与按名注册到 <see cref="WorldSystemGroupNames.FixedGroup" /> 等价，供 <see cref="World.AddFixedUpdateSystem{TSystem}" /> 使用）。
-        /// </summary>
-        /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
-        /// <param name="afterBarriers">系统声明的前置作业屏障标记类型；运行前等待这些屏障上的并行作业完成。</param>
-        public void AddFixedSystem<TSystem>(params Type[]? afterBarriers) where TSystem : ISystem, new()
-            => AddFixedSystem<TSystem>(new SystemConfig { AfterBarriers = afterBarriers });
-
-        /// <summary>
-        /// 按完整调度配置向固定步长组注册系统。
-        /// </summary>
-        /// <typeparam name="TSystem">实现 <see cref="ISystem" /> 的系统类型。</typeparam>
-        /// <param name="config">系统调度配置：直接结构修改权限、屏障依赖与运行顺序。</param>
-        public void AddFixedSystem<TSystem>(in SystemConfig config) where TSystem : ISystem, new()
-        {
-            var system = new TSystem();
-            SystemSchedulerContext<TSystem> context = new(in system, typeof(TSystem).Name, null, config);
-            _fixedGroup.AddSystem(context);
+                return _defaultFrameGroup.AddSystem<TSystem>(config);
+            if (name == WorldSystemGroupNames.PresentationGroup)
+                return _presentationFrameGroup.AddSystem<TSystem>(config);
+            if (name == WorldSystemGroupNames.FixedGroup)
+                return _fixedGroup.AddSystem<TSystem>(config);
+            throw new ArgumentException($"不存在名为“{name}”的系统组。", nameof(name));
         }
 
         /// <summary>

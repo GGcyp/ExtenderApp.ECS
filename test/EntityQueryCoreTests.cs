@@ -321,9 +321,18 @@ public sealed class EntityQueryCoreTests
         var context = new SystemUpdateContext(target.WCManager, target.EQManager, target.CommandBuffer,
             target.PJManager, target.EManager, target, 0, 0, 0);
 
-        Assert.Throws<ArgumentException>(() => context.AddParallelSystem<DestroyJob>(foreign));
-        Assert.Throws<ArgumentException>(() => context.AddParallelSystem(new DestroyJob(), foreign));
-        Assert.Throws<ArgumentException>(() => context.AddParallelSystem<DestroyJob>(source.QueryBuilder().WithAll<TestHealth>()));
+        target.PJManager.BeginGroup();
+        try
+        {
+            Assert.Throws<ArgumentException>(() => context.AddParallelSystem<DestroyJob>(foreign));
+            Assert.Throws<ArgumentException>(() => context.AddParallelSystem(new DestroyJob(), foreign));
+            Assert.Throws<ArgumentException>(() => context.AddParallelSystem<DestroyJob>(source.QueryBuilder().WithAll<TestHealth>()));
+            Assert.Throws<InvalidOperationException>(() => context.GetDependency<DestroyJob>());
+        }
+        finally
+        {
+            target.PJManager.EndGroup();
+        }
         target.PlaybackRecordedCommands();
         Assert.True(source.IsAlive(first));
         Assert.True(target.IsAlive(second));

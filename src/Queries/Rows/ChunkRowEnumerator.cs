@@ -37,7 +37,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext();
+#else
+            => enum1.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -58,7 +74,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -81,7 +113,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -106,7 +154,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -133,7 +197,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -162,7 +242,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -193,7 +289,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && enum7.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && enum7.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && enum7.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 
     /// <summary>
@@ -226,7 +338,23 @@ namespace ExtenderApp.ECS.Queries
             this.entityEnumerator = entityEnumerator;
         }
 
-        public bool MoveNext() => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && enum7.MoveNext() && enum8.MoveNext() && entityEnumerator.MoveNext();
+#if DEBUG
+        /// <summary>
+        /// 检查当前行所属的实体段是否仍然有效。
+        /// </summary>
+        internal void ValidateCurrentSegment() => entityEnumerator.ValidateCurrentSegment();
+#endif
+
+        /// <summary>
+        /// 推进到下一行，调试时先检查实体段再访问组件列。
+        /// </summary>
+        /// <returns>找到下一行时返回 true，否则返回 false。</returns>
+        public bool MoveNext()
+#if DEBUG
+            => entityEnumerator.MoveNext() && enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && enum7.MoveNext() && enum8.MoveNext();
+#else
+            => enum1.MoveNext() && enum2.MoveNext() && enum3.MoveNext() && enum4.MoveNext() && enum5.MoveNext() && enum6.MoveNext() && enum7.MoveNext() && enum8.MoveNext() && entityEnumerator.MoveNext();
+#endif
     }
 // </auto-generated:CHUNK_ROW_ENUMERATOR_TYPED>
 }

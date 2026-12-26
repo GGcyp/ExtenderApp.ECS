@@ -5,14 +5,14 @@ using ExtenderApp.ECS.Components;
 namespace ExtenderApp.ECS.Archetypes
 {
     /// <summary>
-    /// 非泛型基类。按组件类型查找或创建对应的泛型提供器（ <see cref="ArchetypeChunkProvider{T}" />）。 同时定义租用（Rent）与归还（Return） <see cref="ArchetypeChunk" /> 的抽象接口，具体实现由泛型子类负责。
+    /// 按组件类型获取块提供器，并定义块的租用与归还接口。
     /// </summary>
     internal abstract class ArchetypeChunkProvider
     {
         /// <summary>
-        /// 缓存每种组件类型对应的提供器实例，避免重复通过反射创建。键为组件类型，值为对应的 <see cref="ArchetypeChunkProvider" /> 实例。
+        /// 按类型缓存实体组件列和关系目标列的块提供器。
         /// </summary>
-        private static ConcurrentDictionary<Type, ArchetypeChunkProvider> _providers = new();
+        private static readonly ConcurrentDictionary<Type, ArchetypeChunkProvider> _providers = new();
 
         /// <summary>
         /// 根据组件类型（由 ComponentType 包装）查找或创建提供器。
@@ -23,37 +23,17 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 根据世界组件类型（由 WorldComponentType 包装）查找或创建提供器。
+        /// 根据运行时类型获取块提供器。
         /// </summary>
-        /// <param name="componentType"> 世界组件类型。 </param>
-        /// <returns> 对应的 ArchetypeChunkProvider 实例。 </returns>
-        public static ArchetypeChunkProvider GetOrCreate(WorldComponentType componentType)
-        {
-            return GetOrCreate(componentType.TypeInstance);
-        }
-
-        /// <summary>
-        /// 根据组件的 System.Type 查找或创建对应的泛型提供器实例。 组件类型应为值类型（struct）并实现 <see cref="IComponent" />。
-        /// </summary>
+        /// <param name="componentType">实体组件或关系目标的类型。</param>
+        /// <returns>对应类型的块提供器。</returns>
         public static ArchetypeChunkProvider GetOrCreate(Type componentType)
         {
-            return _providers.GetOrAdd(componentType, static t =>
+            return _providers.GetOrAdd(componentType, static type =>
             {
-                var providerType = typeof(ArchetypeChunkProvider<>).MakeGenericType(t);
-                var provider = (ArchetypeChunkProvider)Activator.CreateInstance(providerType)!;
-                provider.InitCreateFunc(false);
-                return provider;
+                var providerType = typeof(ArchetypeChunkProvider<>).MakeGenericType(type);
+                return (ArchetypeChunkProvider)Activator.CreateInstance(providerType)!;
             });
-        }
-
-        /// <summary>
-        /// 类型安全的泛型获取方法。
-        /// </summary>
-        public static ArchetypeChunkProvider<T> GetOrCreate<T>(bool isSingle)
-        {
-            var provider = (ArchetypeChunkProvider<T>)_providers.GetOrAdd(typeof(T), t => new ArchetypeChunkProvider<T>());
-            provider.InitCreateFunc(isSingle);
-            return provider;
         }
 
         /// <summary>
@@ -73,19 +53,13 @@ namespace ExtenderApp.ECS.Archetypes
         public abstract void Return(ArchetypeChunk? chunk);
 
         /// <summary>
-        /// 必须调用的初始化块生成函数。
-        /// </summary>
-        /// <param name="isSingle"> 指示是否为单例组件块。 </param>
-        public abstract void InitCreateFunc(bool isSingle);
-
-        /// <summary>
         /// 创建一个新的空的 <see cref="ArchetypeChunkList" /> 实例（容量可预设）。
         /// </summary>
         public abstract ArchetypeChunkList CreateChunkList(int capacity);
     }
 
     /// <summary>
-    /// 按组件类型 T1 管理的 <see cref="ArchetypeChunk{T}" /> 对象池与提供器。
+    /// 管理指定组件类型的块工厂与对象池。
     ///
     /// 主要特性：
     /// - 提供无锁的单元素快速槽（`lastChunk`）作为 fast-path；
@@ -93,7 +67,7 @@ namespace ExtenderApp.ECS.Archetypes
     /// - 归还时会先把底层 <see cref="Chunk" /> 返回到 <see cref="ChunkPool" />，并把 <see cref="ArchetypeChunk{T}" /> 置为未初始化状态；
     /// - 当池达到上限时，多余的对象会被释放以避免无限增长。
     /// </summary>
-    /// <typeparam name="T"> 组件类型，要求为 struct 并实现 <see cref="IComponent" />。 </typeparam>
+    /// <typeparam name="T">组件类型。</typeparam>
     internal sealed class ArchetypeChunkProvider<T> : ArchetypeChunkProvider
     {
         private const int MaxPoolSize = 16;
@@ -111,9 +85,9 @@ namespace ExtenderApp.ECS.Archetypes
         private ArchetypeChunk<T>? lastChunk;
 
         /// <summary>
-        /// 创建新的 <see cref="ArchetypeChunk{T}" /> 实例的工厂方法，根据 T1 的类型选择托管或非托管实现。对于空组件类型，该函数不会被调用。
+        /// 构造时按组件类型确定的块工厂。
         /// </summary>
-        private Func<ArchetypeChunkProvider<T>, ArchetypeChunk<T>> _createChunkFunc;
+        private readonly Func<ArchetypeChunkProvider<T>, ArchetypeChunk<T>> _createChunkFunc;
 
         /// <summary>
         /// 近似池中可用项数量（包含快速槽与队列中的项）。并发环境下为近似值，仅用于监控或调试。
@@ -123,37 +97,23 @@ namespace ExtenderApp.ECS.Archetypes
         public override bool IsEmptyComponent { get; }
 
         /// <summary>
-        /// 构造函数：延迟创建队列，判断组件是否为空结构体，并根据 T1 类型选择托管或非托管的 ArchetypeChunk 实现。
+        /// 按组件类型初始化块工厂和对象池，空组件沿用无数据块的处理方式。
         /// </summary>
-        public ArchetypeChunkProvider() : base()
+        public ArchetypeChunkProvider()
         {
             IsEmptyComponent = ComponentType.Create<T>().IsEmptyComponent;
             _poolLazy = IsEmptyComponent ? default! : new(() => new());
-            _createChunkFunc = default!;
-        }
-
-        ///<inheritdoc/>
-        public override void InitCreateFunc(bool isSingle)
-        {
-            if (_createChunkFunc != null)
-                return;
-
-            _createChunkFunc = IsEmptyComponent ? default! : CreateFunc(isSingle);
+            _createChunkFunc = IsEmptyComponent ? default! : CreateFunc();
         }
 
         /// <summary>
         /// 创建新的 <see cref="ArchetypeChunk{T}" /> 实例的工厂方法，根据 T1 的类型选择字节存储或托管存储实现。
         /// 注意：含引用字段的结构体不能按字节存储（GC 无法跟踪其中的引用），须走托管数组实现。
         /// </summary>
-        /// <param name="isSingle"> 指示是否为单例组件块。 </param>
         /// <returns> 返回一个用于创建 <see cref="ArchetypeChunk{T}" /> 实例的委托。 </returns>
-        private static Func<ArchetypeChunkProvider<T>, ArchetypeChunk<T>> CreateFunc(bool isSingle)
+        private static Func<ArchetypeChunkProvider<T>, ArchetypeChunk<T>> CreateFunc()
         {
-            if (isSingle)
-            {
-                return static (p) => new SingleManagerArchetypeChunk<T>(p);
-            }
-            else if (typeof(T).IsValueType && !RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            if (typeof(T).IsValueType && !RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
                 return static (p) => new UnmanagedArchetypeChunk<T>(p);
             }

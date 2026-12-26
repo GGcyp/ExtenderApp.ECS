@@ -433,7 +433,7 @@ namespace ExtenderApp.ECS
         /// </summary>
         /// <returns>包含掩码所有段的只读 Span。</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly ReadOnlySpan<ulong> GetMaskSpan() => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in u0), SegmentCount);
+        internal readonly ReadOnlySpan<ulong> GetMaskSpan() => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AsRef(in u0), SegmentCount);
 
         /// <summary>
         /// 获取一个 ref ulong 引用，指向指定段索引的段值。通过 Unsafe 进行引用偏移以避免数组分配。

@@ -1,3 +1,4 @@
+using System.Buffers;
 using ExtenderApp.ECS.Components;
 
 namespace ExtenderApp.ECS.Archetypes
@@ -8,9 +9,9 @@ namespace ExtenderApp.ECS.Archetypes
     internal struct ArchetypeEntitySegmentInfo
     {
         /// <summary>
-        /// 段内组件句柄数组。
+        /// 段内组件句柄数组。首次写入有效句柄前为 null，随空段回收。
         /// </summary>
-        public ComponentHandle?[] ComponentHandles;
+        public ComponentHandle?[]? ComponentHandles;
 
         /// <summary>
         /// 段内当前实体数量。
@@ -43,14 +44,36 @@ namespace ExtenderApp.ECS.Archetypes
         /// 初始化 <see cref="ArchetypeEntitySegmentInfo" /> 的新实例。
         /// </summary>
         /// <param name="entities">实体数组。</param>
-        /// <param name="componentHandles">组件句柄数组。</param>
         /// <param name="startIndex">段起始全局索引。</param>
-        public ArchetypeEntitySegmentInfo(Entity[] entities, ComponentHandle?[] componentHandles, int startIndex)
+        public ArchetypeEntitySegmentInfo(Entity[] entities, int startIndex)
         {
             Entities = entities;
             StartIndex = startIndex;
             Count = 0;
-            ComponentHandles = componentHandles;
+            ComponentHandles = null;
+        }
+
+        /// <summary>
+        /// 获取段内句柄数组，首次使用时清空租入的数组再发布。
+        /// </summary>
+        /// <returns>当前实体段持有的唯一句柄数组。</returns>
+        public ComponentHandle?[] GetOrCreateComponentHandles()
+            => Volatile.Read(ref ComponentHandles) ?? RentComponentHandles();
+
+        /// <summary>
+        /// 首次租用并发布句柄数组，若其他调用已完成发布则归还本次租用的数组。
+        /// </summary>
+        /// <returns>发布到当前段的句柄数组。</returns>
+        private ComponentHandle?[] RentComponentHandles()
+        {
+            var rented = ArrayPool<ComponentHandle?>.Shared.Rent(Entities.Length);
+            Array.Clear(rented);
+            var handles = Interlocked.CompareExchange(ref ComponentHandles, rented, null);
+            if (handles == null)
+                return rented;
+
+            ArrayPool<ComponentHandle?>.Shared.Return(rented);
+            return handles;
         }
 
         /// <summary>
@@ -61,6 +84,10 @@ namespace ExtenderApp.ECS.Archetypes
         /// <summary>
         /// 按段内索引移除实体，采用尾部交换策略。
         /// </summary>
+        /// <param name="index">待删除的段内行号。</param>
+        /// <param name="removedHandle">被移除实体的句柄。</param>
+        /// <param name="changedEntity">从段尾补位的实体。</param>
+        /// <param name="changedHandle">补位实体的句柄。</param>
         public void Remove(int index, out ComponentHandle? removedHandle, out Entity changedEntity, out ComponentHandle? changedHandle)
         {
             changedEntity = Entity.Empty;
@@ -70,27 +97,24 @@ namespace ExtenderApp.ECS.Archetypes
             if (index < 0 || index >= Count)
                 return;
 
-            removedHandle = ComponentHandles[index];
-
             int last = Count - 1;
             var tail = Entities[last];
             Entities[last] = Entity.Empty;
-            if (index == last)
+            if (index != last)
+                Entities[index] = changedEntity = tail;
+
+            if (ComponentHandles is { } handles)
             {
-                // 清空槽位，避免残留引用让空段兜底回收（RemoveEmptySegments）把已输出/已搬走的句柄二次入池
-                ComponentHandles[index] = null;
-                Count--;
-                return;
+                removedHandle = handles[index];
+                if (index != last)
+                {
+                    handles[index] = changedHandle = handles[last];
+                    if (changedHandle != null)
+                        changedHandle.GlobalIndex = StartIndex + index;
+                }
+                // 迁出或补位后，尾槽不再持有句柄，防止空段回收时重复归还。
+                handles[last] = null;
             }
-
-            Entities[index] = changedEntity = tail;
-            ComponentHandles[index] = changedHandle = ComponentHandles[last];
-            // 清空尾部槽位，避免同一句柄对象在两个槽位被引用
-            ComponentHandles[last] = null;
-
-            if (changedHandle != null)
-                changedHandle.GlobalIndex = StartIndex + index;
-
             Count--;
         }
 
@@ -112,15 +136,20 @@ namespace ExtenderApp.ECS.Archetypes
         /// <summary>
         /// 尝试添加实体到当前段。
         /// </summary>
+        /// <param name="entity">待追加的实体。</param>
+        /// <param name="handle">随实体传入的可选句柄。</param>
+        /// <param name="index">追加的段内行号，段满时为负一。</param>
+        /// <returns>是否成功追加。</returns>
         public bool TryAdd(Entity entity, ComponentHandle? handle, out int index)
         {
             index = -1;
             // 修复：应使用 '<'，避免当 EntityCount == EManager.Length 时写入越界
             if (Count < Entities.Length)
             {
+                if (handle != null)
+                    GetOrCreateComponentHandles()[Count] = handle;
                 index = Count++;
                 Entities[index] = entity;
-                ComponentHandles[index] = handle;
                 return true;
             }
             return false;
@@ -147,8 +176,13 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 批量向当前段写入实体。
+        /// 批量写入实体及其对应的可选句柄。
         /// </summary>
+        /// <param name="entities">待追加的实体。</param>
+        /// <param name="globalIndexSpan">接收全局行号的缓冲区。</param>
+        /// <param name="handles">与实体逐行对应的句柄。</param>
+        /// <param name="addCount">实际追加的行数。</param>
+        /// <returns>是否至少追加了一行。</returns>
         public bool TryAdds(Span<Entity> entities, Span<int> globalIndexSpan, Span<ComponentHandle?> handles, out int addCount)
         {
             var available = Entities.Length - Count;
@@ -156,8 +190,21 @@ namespace ExtenderApp.ECS.Archetypes
 
             if (addCount > 0)
             {
+                var source = handles[..addCount];
+                var target = ComponentHandles;
+                if (target == null)
+                {
+                    foreach (var handle in source)
+                    {
+                        if (handle == null)
+                            continue;
+                        target = GetOrCreateComponentHandles();
+                        break;
+                    }
+                }
+                if (target != null)
+                    source.CopyTo(target.AsSpan(Count, addCount));
                 entities.Slice(0, addCount).CopyTo(Entities.AsSpan(Count, addCount));
-                handles.Slice(0, addCount).CopyTo(ComponentHandles.AsSpan(Count, addCount));
 
                 for (int i = 0; i < addCount; i++)
                     globalIndexSpan[i] = StartIndex + Count + i;

@@ -168,9 +168,19 @@ namespace ExtenderApp.ECS.Queries
         }
 
         /// <summary>
-        /// 构建「推进行枚举器 → 按行取列 → 调用委托」的循环表达式，供主线程查询与并行作业执行器共用。
-        /// 组件参数按 <paramref name="componentParamPositions" /> 与 <paramref name="descriptors" /> 的对应顺序写入实参；<paramref name="entityParamPositions" /> 中的位置以行到 <see cref="Entity" /> 的隐式转换填充。
+        /// 构建普通查询和作业查询共用的委托遍历循环，调试时在组件写回前检查当前实体段。
         /// </summary>
+        /// <param name="actionParameter">查询委托参数。</param>
+        /// <param name="invokeMethod">委托调用方法。</param>
+        /// <param name="enumeratorVar">行枚举器变量。</param>
+        /// <param name="moveNextMethod">行枚举器的推进方法。</param>
+        /// <param name="currentProperty">枚举器的当前行属性。</param>
+        /// <param name="descriptors">组件参数的类型和传递方式。</param>
+        /// <param name="queryComponentTypes">查询各列的组件类型。</param>
+        /// <param name="variables">用于登记循环临时变量的列表。</param>
+        /// <param name="componentParamPositions">各组件参数在委托中的位置。</param>
+        /// <param name="entityParamPositions">实体参数在委托中的位置。</param>
+        /// <returns>逐行调用委托并写回可写组件的循环表达式。</returns>
         internal static Expression BuildRowLoop(
             ParameterExpression actionParameter,
             MethodInfo invokeMethod,
@@ -274,6 +284,10 @@ namespace ExtenderApp.ECS.Queries
             var loopBodyExpressions = new List<Expression>();
             loopBodyExpressions.AddRange(prepareExpressions);
             loopBodyExpressions.Add(Expression.Call(actionParameter, invokeMethod, invokeArguments));
+#if DEBUG
+            if (writeBackExpressions.Count > 0)
+                loopBodyExpressions.Add(Expression.Call(enumeratorVar, nameof(GlobalRowEnumerator<int>.ValidateCurrentSegment), Type.EmptyTypes));
+#endif
             loopBodyExpressions.AddRange(writeBackExpressions);
 
             return Expression.Loop(

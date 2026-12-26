@@ -3,7 +3,7 @@ using ExtenderApp.ECS.Abstract;
 namespace ExtenderApp.ECS.Systems
 {
     /// <summary>
-    /// 系统缓存抽象基类（框架内部使用）。
+    /// 保存主线程系统的调度配置与作业依赖。
     /// </summary>
     internal abstract class SystemSchedulerContext : ISystem
     {
@@ -18,14 +18,37 @@ namespace ExtenderApp.ECS.Systems
         internal string Name { get; }
 
         /// <summary>
-        /// 系统声明的前置作业屏障标记类型数组：调度组在该系统执行前依次等待各屏障上的并行作业完成。具体数组类型保证 foreach 零分配。
+        /// 必须已提交的并行作业类型。
         /// </summary>
-        internal Type[] AfterBarriers { get; }
+        internal Type[] RequiredJobs { get; private set; } = [];
 
         /// <summary>
-        /// 系统声明的屏障提交标记类型数组：调度期与等待声明建立静态依赖边。
+        /// 已提交时才等待的并行作业类型。
         /// </summary>
-        internal Type[] ProducesBarriers { get; }
+        internal Type[] OptionalJobs { get; private set; } = [];
+
+        /// <summary>
+        /// 在注册阶段追加作业依赖，同一类型以必需声明为准。
+        /// </summary>
+        /// <param name="type">并行系统类型。</param>
+        /// <param name="required">是否必须提交。</param>
+        internal void AddDependency(Type type, bool required)
+        {
+            if (JobManager != null)
+                JobManager.CheckRegistration();
+            if (Array.IndexOf(RequiredJobs, type) >= 0)
+                return;
+
+            int index = Array.IndexOf(OptionalJobs, type);
+            if (required)
+            {
+                if (index >= 0)
+                    OptionalJobs = [.. OptionalJobs.AsSpan(0, index), .. OptionalJobs.AsSpan(index + 1)];
+                RequiredJobs = [.. RequiredJobs, type];
+            }
+            else if (index < 0)
+                OptionalJobs = [.. OptionalJobs, type];
+        }
 
         /// <summary>
         /// 是否允许在 OnUpdate 中直接对 World 进行结构修改。
@@ -57,12 +80,16 @@ namespace ExtenderApp.ECS.Systems
         /// </summary>
         internal Type[] RunAfterSystems { get; }
 
+        /// <summary>
+        /// 初始化系统的生命周期状态与静态运行顺序。
+        /// </summary>
+        /// <param name="name">系统名称。</param>
+        /// <param name="jobManager">所属作业管理器。</param>
+        /// <param name="config">系统调度配置。</param>
         protected SystemSchedulerContext(string name, ParallelJobManager? jobManager = null, SystemConfig config = default)
         {
             Name = name;
             JobManager = jobManager!;
-            AfterBarriers = config.AfterBarriers is null ? Array.Empty<Type>() : (Type[])config.AfterBarriers.Clone();
-            ProducesBarriers = config.ProducesBarriers is null ? Array.Empty<Type>() : (Type[])config.ProducesBarriers.Clone();
             DirectStructuralChanges = config.DirectStructuralChanges;
             Enabled = true;
             RunBeforeSystems = config.RunBeforeSystems is null ? Array.Empty<Type>() : (Type[])config.RunBeforeSystems.Clone();
@@ -121,11 +148,6 @@ namespace ExtenderApp.ECS.Systems
         }
 
         public SystemSchedulerContext(in TSystem system, ParallelJobManager? jobManager) : this(system, typeof(TSystem).Name, jobManager, default(SystemConfig))
-        {
-        }
-
-        public SystemSchedulerContext(in TSystem system, string name, ParallelJobManager? jobManager, Type[]? afterBarriers)
-            : this(system, name, jobManager, new SystemConfig { AfterBarriers = afterBarriers })
         {
         }
 

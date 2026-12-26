@@ -33,7 +33,7 @@ namespace ExtenderApp.ECS.Entities
         private const int MaxBatchSize = 20000;
 
         /// <summary>
-        /// 使用有序字典（SortedList）存放段，键为段的 StartIndex。可通过二分查找快速定位包含某全局 Id 的段。
+        /// 按起始编号保存等长连续段。仅回收尾部空段，因此段号与集合下标一致。
         /// </summary>
         private readonly SortedList<int, EntitySegment> _segments;
 
@@ -645,36 +645,24 @@ namespace ExtenderApp.ECS.Entities
         }
 
         /// <summary>
-        /// 在有序段集合中查找包含指定实体的段，并返回对应段与段内局部索引。 使用二分查找快速定位可能包含指定全局 Id 的段。
+        /// 按从 1 开始的实体编号直接定位固定容量的段，存活状态和版本由调用方校验。
         /// </summary>
+        /// <param name="entity">待定位的实体句柄。</param>
+        /// <param name="entitySegment">编号所在的实体段，失败时为空。</param>
+        /// <param name="localIndex">实体编号在段内的下标。</param>
+        /// <returns>编号落在现有实体段的范围内时返回 true，否则返回 false。</returns>
         private bool TryFindSegmentForEntity(Entity entity, [NotNullWhen(true)] out EntitySegment entitySegment, out int localIndex)
         {
             entitySegment = null!;
             localIndex = -1;
-            int globalIndex = entity.Id;
-
-            // 二分查找：找到最大的 startIndex <= globalIndex
-            var keys = _segments.Keys;
-            int lo = 0, hi = keys.Count - 1, best = -1;
-            while (lo <= hi)
-            {
-                int mid = (lo + hi) >> 1;
-                int start = keys[mid];
-                if (start <= globalIndex)
-                {
-                    best = mid;
-                    lo = mid + 1;
-                }
-                else
-                {
-                    hi = mid - 1;
-                }
-            }
-
-            if (best == -1)
+            if (entity.Id <= 0)
                 return false;
 
-            var seg = _segments.Values[best];
+            int segmentIndex = (entity.Id - 1) / DefaultSegmentSize;
+            if (segmentIndex >= _segments.Count)
+                return false;
+
+            var seg = _segments.Values[segmentIndex];
             if (seg.TryGetLocalIndex(entity, out localIndex))
             {
                 entitySegment = seg;

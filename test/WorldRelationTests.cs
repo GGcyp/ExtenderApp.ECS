@@ -11,6 +11,41 @@ namespace ECSTest;
 /// </summary>
 public sealed class WorldRelationTests
 {
+    /// <summary>
+    /// 验证逐次移除两种关系时，迁移行和补位行的组件、关系目标及反向索引保持一致。
+    /// </summary>
+    [Fact]
+    public void RemoveRelations_PartialThenEmptyIntersection_PreservesBothRows()
+    {
+        using var world = new World();
+        var first = world.CreateEntity(new TestPosition { X = 1 });
+        var last = world.CreateEntity(new TestPosition { X = 2 });
+        var parent = world.CreateEntity();
+        var owner = world.CreateEntity();
+        world.AddRelation<TestChildOf>(first, parent);
+        world.AddRelation<TestOwnedBy>(first, owner);
+        world.AddRelation<TestChildOf>(last, owner);
+        world.AddRelation<TestOwnedBy>(last, parent);
+
+        world.RemoveRelation<TestChildOf>(first);
+        Assert.False(world.HasIncomingRelation<TestChildOf>(parent));
+        Assert.True(world.TryGetRelationTarget<TestOwnedBy>(first, out var retained));
+        Assert.Equal(owner, retained);
+        Assert.True(world.HasIncomingRelation<TestOwnedBy>(owner));
+
+        world.RemoveRelation<TestOwnedBy>(first);
+        Assert.False(world.HasIncomingRelation<TestOwnedBy>(owner));
+        Assert.False(world.TryGetRelationTarget<TestOwnedBy>(first, out _));
+        Assert.False(world.TryGetRelationTarget<TestChildOf>(first, out _));
+        Assert.Equal(1f, world.GetComponent<TestPosition>(first).X);
+        Assert.Equal(2f, world.GetComponent<TestPosition>(last).X);
+        Assert.True(world.TryGetRelationTarget<TestChildOf>(last, out var lastParent));
+        Assert.Equal(owner, lastParent);
+        Assert.True(world.TryGetRelationTarget<TestOwnedBy>(last, out var lastOwner));
+        Assert.Equal(parent, lastOwner);
+        Assert.True(world.HasIncomingRelation<TestChildOf>(owner));
+        Assert.True(world.HasIncomingRelation<TestOwnedBy>(parent));
+    }
 
     /// <summary>
     /// 验证反向存在查询区分关系类型和目标，并反映关系迁移与删除。

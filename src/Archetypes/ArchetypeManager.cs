@@ -56,10 +56,13 @@ namespace ExtenderApp.ECS.Archetypes
                 providers[i++] = ArchetypeChunkProvider.GetOrCreate(componentType);
             }
 
-            var relationTargetProvider = ArchetypeChunkProvider.GetOrCreate(typeof(Entity));
-            foreach (var relationType in relationMask)
+            if (!relationMask.IsEmpty)
             {
-                providers[i++] = relationTargetProvider;
+                var relationTargetProvider = ArchetypeChunkProvider.GetOrCreate(typeof(Entity));
+                foreach (var relationType in relationMask)
+                {
+                    providers[i++] = relationTargetProvider;
+                }
             }
 
             // 创建并缓存新的 Archetype

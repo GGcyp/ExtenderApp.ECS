@@ -512,6 +512,7 @@ namespace ExtenderApp.ECS
         /// <param name="changedEntity">
         /// 尾部交换时被挪到原迁移行（ <paramref name="globalIndex" />）的实体；无交换则为 <see cref="Entity.Empty" />。含「仅实体表段 swap」与 <see cref="TryRemoveEntity" /> 两种来源。
         /// </param>
+        /// <returns>共有列复制完成且旧行移除成功时返回 true，否则返回 false。</returns>
         internal bool TryCopyToAndRemove(int globalIndex, Archetype newArchetype, int newGlobalIndex, out Entity changedEntity)
         {
             const int CopyThreshold = 512;
@@ -521,7 +522,8 @@ namespace ExtenderApp.ECS
                 return false;
 
             // 组件交集 + 关系交集（关系目标列随实体迁移，交集为零时无需列拷贝）
-            int relationIntersectCount = BitOperations.PopCount(relationMask.RawValue & newArchetype.relationMask.RawValue);
+            ulong commonRelations = relationMask.RawValue & newArchetype.relationMask.RawValue;
+            int relationIntersectCount = BitOperations.PopCount(commonRelations);
             var sameTypeCount = ComponentMask.GetSameTypeCount(newArchetype.ComponentMask) + relationIntersectCount;
             if (sameTypeCount == 0)
             {
@@ -533,7 +535,7 @@ namespace ExtenderApp.ECS
             {
                 Span<int> newIndexSpant = stackalloc int[sameTypeCount];
                 Span<int> oldIndexSpant = stackalloc int[sameTypeCount];
-                return TryCopyToAndRemove(globalIndex, newArchetype, newGlobalIndex, oldIndexSpant, newIndexSpant, out changedEntity);
+                return TryCopyToAndRemove(globalIndex, newArchetype, newGlobalIndex, oldIndexSpant, newIndexSpant, commonRelations, out changedEntity);
             }
 
             var newIndexArray = ArrayPool<int>.Shared.Rent(sameTypeCount);
@@ -544,7 +546,7 @@ namespace ExtenderApp.ECS
 
             try
             {
-                return TryCopyToAndRemove(globalIndex, newArchetype, newGlobalIndex, oldIndexSpan, newIndexSpan, out changedEntity);
+                return TryCopyToAndRemove(globalIndex, newArchetype, newGlobalIndex, oldIndexSpan, newIndexSpan, commonRelations, out changedEntity);
             }
             finally
             {
@@ -554,46 +556,57 @@ namespace ExtenderApp.ECS
         }
 
         /// <summary>
-        /// 执行复制核心逻辑：先计算列索引映射，再逐列复制组件数据。
+        /// 映射共有组件列和共有关系目标列，复制数据并移除旧行。
         /// </summary>
         /// <param name="globalIndex">当前 Archetype 中的实体全局索引。</param>
         /// <param name="newArchetype">目标 Archetype。</param>
         /// <param name="newGlobalIndex">目标 Archetype 中的实体全局索引。</param>
         /// <param name="oldIndexSpan">当前 Archetype 的列索引缓存。</param>
         /// <param name="newIndexSpan">目标 Archetype 的列索引缓存。</param>
+        /// <param name="commonRelations">当前原型与目标原型的共有关系位图。</param>
         /// <param name="changedEntity">实体表段移除时因 swap 被移动的实体；无则为 Empty。</param>
         /// <returns>复制成功返回 true；否则返回 false。</returns>
-        private bool TryCopyToAndRemove(int globalIndex, Archetype newArchetype, int newGlobalIndex, scoped Span<int> oldIndexSpan, scoped Span<int> newIndexSpan, out Entity changedEntity)
+        private bool TryCopyToAndRemove(int globalIndex, Archetype newArchetype, int newGlobalIndex, scoped Span<int> oldIndexSpan, scoped Span<int> newIndexSpan, ulong commonRelations, out Entity changedEntity)
         {
             changedEntity = Entity.Empty;
             int copiedCount = 0;
-            int oldColumnIndex = 0;
-
-            foreach (var componentType in ComponentMask)
+            var sourceWords = componentMask.GetMaskSpan();
+            var targetWords = newArchetype.componentMask.GetMaskSpan();
+            int sourceBase = 0, targetBase = 0;
+            for (int i = 0; i < sourceWords.Length; i++)
             {
-                if (!componentType.IsEmptyComponent &&
-                    newArchetype.ComponentMask.TryGetEncodedPosition(componentType, out var newColumnIndex))
+                ulong sourceWord = sourceWords[i], targetWord = targetWords[i];
+                ulong common = sourceWord & targetWord;
+                while (common != 0)
                 {
-                    newIndexSpan[copiedCount] = newColumnIndex;
-                    oldIndexSpan[copiedCount] = oldColumnIndex;
-                    copiedCount++;
+                    ulong remaining = common & (common - 1);
+                    ulong lowerBits = (common ^ remaining) - 1;
+                    int sourceColumn = sourceBase + BitOperations.PopCount(sourceWord & lowerBits);
+                    // 空标签占用列号，但没有列块。两侧偏移都要包含各自独有的组件和标签。
+                    if (_chunkManager.TryGetChunkListForColumn(sourceColumn, out _))
+                    {
+                        oldIndexSpan[copiedCount] = sourceColumn;
+                        newIndexSpan[copiedCount] = targetBase + BitOperations.PopCount(targetWord & lowerBits);
+                        copiedCount++;
+                    }
+                    common = remaining;
                 }
 
-                oldColumnIndex++;
+                sourceBase += BitOperations.PopCount(sourceWord);
+                targetBase += BitOperations.PopCount(targetWord);
+                if (sourceBase == _relationColumnStart || targetBase == newArchetype._relationColumnStart)
+                    break;
             }
 
-            // 关系目标列映射：新旧表掩码共同位上的关系列按位序对齐拷贝
-            int oldRelationColumnIndex = _relationColumnStart;
-            foreach (var relationType in relationMask)
+            while (commonRelations != 0)
             {
-                if (newArchetype.relationMask.On(relationType))
-                {
-                    newIndexSpan[copiedCount] = newArchetype._relationColumnStart + newArchetype.GetRelationColumnOffset(relationType);
-                    oldIndexSpan[copiedCount] = oldRelationColumnIndex;
-                    copiedCount++;
-                }
-
-                oldRelationColumnIndex++;
+                // 清除最低置位，用其下方的全部位分别计算该关系在源表和目标表中的列偏移。
+                ulong remaining = commonRelations & (commonRelations - 1);
+                ulong lowerBits = (commonRelations ^ remaining) - 1;
+                oldIndexSpan[copiedCount] = _relationColumnStart + BitOperations.PopCount(relationMask.RawValue & lowerBits);
+                newIndexSpan[copiedCount] = newArchetype._relationColumnStart + BitOperations.PopCount(newArchetype.relationMask.RawValue & lowerBits);
+                copiedCount++;
+                commonRelations = remaining;
             }
 
             if (_chunkManager.TryCopyToAndRemove(
@@ -632,9 +645,14 @@ namespace ExtenderApp.ECS
 
         #endregion Handle
 
+        /// <summary>
+        /// 释放原型时先使剩余实体的组件句柄失效并归还实体段数组，再释放各组件列。
+        /// </summary>
         protected override void DisposeManagedResources()
         {
             base.DisposeManagedResources();
+            Entities.ReturnAllSegments();
+            EntityCount = 0;
             for (int i = 0; i < _chunkManager.ChunkHeadCount; i++)
             {
                 var head = _chunkManager.GetHead(i);

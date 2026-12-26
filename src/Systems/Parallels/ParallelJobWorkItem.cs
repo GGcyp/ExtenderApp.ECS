@@ -1,19 +1,19 @@
 namespace ExtenderApp.ECS.Systems
 {
     /// <summary>
-    /// 多线程并行任务项（ParallelJobWorkItem）：每个并行任务的输入数据和执行逻辑封装在一个 ParallelJobWorkItem 实例中，由调度器分发到工作线程执行。
+    /// 承载一个作业批次内的分片。
     /// </summary>
     internal abstract class ParallelJobWorkItem
     {
         /// <summary>
-        /// 所属作业屏障状态；为 null 时表示作业不参与任何屏障，仅在调度组末尾统一等待。
+        /// 当前分片所属的作业批次。
         /// </summary>
-        internal ParallelBarrierState? BarrierState;
+        internal ParallelJobBatch Batch = null!;
 
         /// <summary>
-        /// 提交本作业的作业管理器：执行完成后由执行线程回调其 <c>CompleteWorkItem</c> 更新计数，异常路径回调 <c>RecordException</c>。提交时由管理器赋值。
+        /// 分片在所属批次中的顺序。
         /// </summary>
-        internal ParallelJobManager Manager = null!;
+        internal int SliceIndex;
 
         /// <summary>
         /// 执行并行任务的核心方法。

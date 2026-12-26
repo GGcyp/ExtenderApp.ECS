@@ -337,81 +337,113 @@ namespace ExtenderApp.ECS.Abstract
             }
         }
 
-        #region ParallelJob
+        #region 并行作业
 
         /// <summary>
-        /// 注册并行系统：查询匹配所有原型（组件列由系统委托签名在运行时解析）。默认策略会等待本次并行批次完成后返回；可通过 WorldOptions 切换为手动屏障异步模式。
+        /// 提交当前世界的并行作业，按显式依赖安排执行。
         /// </summary>
-        public void AddParallelSystem<TSystem>(Type? barrier = null)
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>()
             where TSystem : struct, IParallelSystem
-            => SubmissionManager.AddWorkItem<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(), this, default, barrier);
+            => SubmissionManager.Schedule<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(),
+                this, default, []);
 
         /// <summary>
-        /// 注册并行系统（带系统状态）。
+        /// 提交当前世界的并行作业，按显式依赖安排执行。
         /// </summary>
-        public void AddParallelSystem<TSystem>(in TSystem system, Type? barrier = null)
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <param name="dependency">前置批次。</param>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>(JobHandle dependency)
             where TSystem : struct, IParallelSystem
-            => SubmissionManager.AddWorkItem<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(), this, system, barrier);
+            => SubmissionManager.Schedule<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(),
+                this, default, [dependency]);
 
         /// <summary>
-        /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件（WithAll / WithAny / WithNone / WithRelation）注册并行系统。须在驱动 World 更新的同一线程上调用（与 <see
-        /// cref="ParallelJobManager" /> 单写者语义一致）。
+        /// 提交当前世界的并行作业，按显式依赖安排执行。
         /// </summary>
-        public void AddParallelSystem<TSystem>(EntityQueryBuilder queryBuilder, Type? barrier = null)
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <param name="first">第一个前置批次。</param>
+        /// <param name="second">第二个前置批次。</param>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>(JobHandle first, JobHandle second)
             where TSystem : struct, IParallelSystem
-            => SubmissionManager.AddWorkItem<TSystem>(queryBuilder.BuildEntityQueryCore(), this, default, barrier);
+            => SubmissionManager.Schedule<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(),
+                this, default, [first, second]);
 
         /// <summary>
-        /// 使用与 <see cref="QueryBuilder" /> 相同的流式条件注册并行系统（带系统状态）。须在驱动 World 更新的同一线程上调用。
+        /// 提交当前世界的并行作业，按显式依赖安排执行。
         /// </summary>
-        public void AddParallelSystem<TSystem>(in TSystem system, EntityQueryBuilder queryBuilder, Type? barrier = null)
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <param name="dependencies">需要全部成功的前置句柄。</param>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>(params ReadOnlySpan<JobHandle> dependencies)
             where TSystem : struct, IParallelSystem
-            => SubmissionManager.AddWorkItem<TSystem>(queryBuilder.BuildEntityQueryCore(), this, system, barrier);
-
-        #region ParallelBarrier
+            => SubmissionManager.Schedule<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(),
+                this, default, dependencies);
 
         /// <summary>
-        /// 注册并行系统到屏障 <typeparamref name="TBarrier"/>：系统状态为 <c>default</c>。
-        /// 在 <see cref="WorldParallelSchedulingMode.ManualBarriers"/> 模式下，声明依赖该屏障的主线程系统在其运行前会等待本组作业全部完成；默认安全模式会在本次调用返回前完成作业。
+        /// 提交匹配筛选条件的并行作业，按显式依赖安排执行。
         /// </summary>
-        public void AddParallelSystem<TSystem, TBarrier>()
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <param name="queryBuilder">当前世界的查询条件。</param>
+        /// <param name="dependencies">需要全部成功的前置句柄。</param>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>(EntityQueryBuilder queryBuilder, params ReadOnlySpan<JobHandle> dependencies)
             where TSystem : struct, IParallelSystem
-            where TBarrier : struct
-            => AddParallelSystem<TSystem>(typeof(TBarrier));
+            => SubmissionManager.Schedule<TSystem>(queryBuilder.BuildEntityQueryCore(),
+                this, default, dependencies);
 
         /// <summary>
-        /// 注册并行系统到屏障 <typeparamref name="TBarrier"/>（带系统状态）。
+        /// 提交当前世界的并行作业，按显式依赖安排执行。
         /// </summary>
-        public void AddParallelSystem<TSystem, TBarrier>(in TSystem system)
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <param name="system">分片使用的系统值。</param>
+        /// <param name="dependencies">需要全部成功的前置句柄。</param>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>(in TSystem system, params ReadOnlySpan<JobHandle> dependencies)
             where TSystem : struct, IParallelSystem
-            where TBarrier : struct
-            => AddParallelSystem<TSystem>(system, typeof(TBarrier));
+            => SubmissionManager.Schedule<TSystem>(new EntityQueryBuilder(_entityQueryManager).BuildEntityQueryCore(),
+                this, system, dependencies);
 
         /// <summary>
-        /// 提交并行作业到屏障 <typeparamref name="TBarrier"/> 并返回句柄；
-        /// 主线程可调用 <see cref="Complete(in BarrierHandle)"/> 等待该屏障作业完成（Pipelined/ManualBarriers 模式下提交后立即可用）。
+        /// 提交匹配筛选条件的并行作业，按显式依赖安排执行。
         /// </summary>
-        public BarrierHandle AddParallelSystemHandle<TSystem, TBarrier>(in TSystem system = default)
+        /// <typeparam name="TSystem">并行系统类型。</typeparam>
+        /// <param name="system">分片使用的系统值。</param>
+        /// <param name="queryBuilder">当前世界的查询条件。</param>
+        /// <param name="dependencies">需要全部成功的前置句柄。</param>
+        /// <returns>本次提交的作业句柄。</returns>
+        public JobHandle AddParallelSystem<TSystem>(in TSystem system, EntityQueryBuilder queryBuilder, params ReadOnlySpan<JobHandle> dependencies)
             where TSystem : struct, IParallelSystem
-            where TBarrier : struct
-        {
-            AddParallelSystem<TSystem>(system, typeof(TBarrier));
-            return new BarrierHandle(_parallelJobManager, typeof(TBarrier));
-        }
+            => SubmissionManager.Schedule<TSystem>(queryBuilder.BuildEntityQueryCore(),
+                this, system, dependencies);
 
         /// <summary>
-        /// 等待句柄对应屏障上的并行作业全部完成（仅主线程调用；并行作业内禁止，否则死锁）。
+        /// 组合当前更新内的完成条件，不提交业务分片。
         /// </summary>
-        public void Complete(in BarrierHandle handle)
-        {
-            if (!ReferenceEquals(handle.Manager, _parallelJobManager) || handle.BarrierType is null)
-                throw new ArgumentException("屏障句柄无效或来自其他世界。", nameof(handle));
-            SubmissionManager.WaitUntilBarrierCompleted(handle.BarrierType);
-        }
+        /// <param name="dependencies">需要共同等待的句柄。</param>
+        /// <returns>组合后的作业句柄。</returns>
+        public JobHandle CombineDependencies(params ReadOnlySpan<JobHandle> dependencies)
+            => SubmissionManager.Combine(dependencies);
 
-        #endregion ParallelBarrier
+        /// <summary>
+        /// 取得本次组更新中此前已提交的全部同类型作业。
+        /// </summary>
+        /// <typeparam name="TJob">已提交的并行系统类型。</typeparam>
+        /// <returns>调用时的依赖快照。</returns>
+        public JobHandle GetDependency<TJob>() where TJob : struct, IParallelSystem
+            => SubmissionManager.GetDependency(typeof(TJob));
 
-        #endregion ParallelJob
+        /// <summary>
+        /// 等待指定的作业及前置批次并交付原始失败。
+        /// </summary>
+        /// <param name="dependencies">需要等待的句柄。</param>
+        public void Complete(params ReadOnlySpan<JobHandle> dependencies)
+            => SubmissionManager.Complete(dependencies);
+
+        #endregion
 
         #region DirectStructuralChanges
 

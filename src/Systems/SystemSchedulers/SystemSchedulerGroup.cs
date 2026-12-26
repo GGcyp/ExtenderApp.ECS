@@ -94,10 +94,14 @@ namespace ExtenderApp.ECS.Systems
         /// <summary>
         /// 按完整调度配置向本组注册系统（供自定义系统组使用）。
         /// </summary>
-        public void AddSystem<TSystem>(in SystemConfig config = default) where TSystem : ISystem, new()
+        /// <typeparam name="TSystem">注册的主线程系统类型。</typeparam>
+        /// <param name="config">系统调度配置。</param>
+        /// <returns>可继续配置依赖的系统句柄。</returns>
+        public SystemHandle AddSystem<TSystem>(in SystemConfig config = default) where TSystem : ISystem, new()
         {
             var context = new SystemSchedulerContext<TSystem>(new TSystem(), typeof(TSystem).Name, null, config);
             AddSystem(context);
+            return new SystemHandle(context);
         }
 
         /// <summary>
@@ -143,7 +147,25 @@ namespace ExtenderApp.ECS.Systems
         /// <summary>
         /// 执行已启用的系统，等待作业完成并汇总系统和作业错误。
         /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public override void OnUpdate(ref SystemGroupUpdateContext updateContext)
+        {
+            parallelScheduler.BeginGroup();
+            try
+            {
+                RunSystems(ref updateContext);
+            }
+            finally
+            {
+                parallelScheduler.EndGroup();
+            }
+        }
+
+        /// <summary>
+        /// 按组内顺序等待并执行消费者，在组末统一排空批次。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
+        private void RunSystems(ref SystemGroupUpdateContext updateContext)
         {
             SystemUpdateContext systemUpdateContext = new(world.WCManager,
                 world.EQManager,
@@ -168,19 +190,15 @@ namespace ExtenderApp.ECS.Systems
 
                 try
                 {
+                    if (group.RequiredJobs.Length != 0 || group.OptionalJobs.Length != 0)
+                        parallelScheduler.WaitForSystems(group.RequiredJobs, group.OptionalJobs);
                     if (group.DirectStructuralChanges)
-                    {
                         parallelScheduler.WaitUntilJobsCompleted();
-                    }
-                    else if (group.AfterBarriers.Length > 0)
-                    {
-                        foreach (var barrier in group.AfterBarriers)
-                            parallelScheduler.WaitUntilBarrierCompleted(barrier);
-                    }
                 }
                 catch (Exception ex)
                 {
-                    (exceptions ??= new()).Add(ex);
+                    if (!parallelScheduler.CaptureJobFailure(ex))
+                        (exceptions ??= new()).Add(ex);
                     if (parallelScheduler.HasTimedOut || world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
                         world.SetFaulted();
                     break;
@@ -195,7 +213,8 @@ namespace ExtenderApp.ECS.Systems
                 }
                 catch (Exception ex)
                 {
-                    (exceptions ??= new()).Add(ex);
+                    if (!parallelScheduler.CaptureJobFailure(ex))
+                        (exceptions ??= new()).Add(ex);
                     if (parallelScheduler.HasTimedOut || world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
                     {
                         world.SetFaulted();
@@ -230,11 +249,13 @@ namespace ExtenderApp.ECS.Systems
 
             if (jobException is not null)
             {
-                (exceptions ??= new()).Add(jobException);
+                if (!parallelScheduler.CaptureJobFailure(jobException))
+                    (exceptions ??= new()).Add(jobException);
                 if (parallelScheduler.HasTimedOut || world.Options.OnSystemException == SystemExceptionPolicy.FaultWorld)
                     world.SetFaulted();
             }
 
+            parallelScheduler.CollectJobFailures(ref exceptions);
             if (exceptions is not null)
                 throw new AggregateException($"系统组“{Name}”本次更新有 {exceptions.Count} 个异常（系统或并行作业）。", exceptions);
         }
@@ -333,33 +354,6 @@ namespace ExtenderApp.ECS.Systems
                         throw new InvalidOperationException($"系统“{context.Name}”声明的 RunAfterSystems 类型 {type.Name} 未注册到系统组“{Name}”。");
 
                     AddEdge(i, other);
-                }
-            }
-
-            // 屏障声明依赖：提交屏障 X 的系统排在等待屏障 X 的系统之前（运行期等待作为兜底）。
-            for (int i = 0; i < count; i++)
-            {
-                var produces = _groups[i].ProducesBarriers;
-                if (produces.Length == 0)
-                    continue;
-
-                for (int j = 0; j < count; j++)
-                {
-                    if (j == i)
-                        continue;
-
-                    var after = _groups[j].AfterBarriers;
-                    if (after.Length == 0)
-                        continue;
-
-                    foreach (var barrier in produces)
-                    {
-                        if (Array.IndexOf(after, barrier) >= 0)
-                        {
-                            AddEdge(i, j);
-                            break;
-                        }
-                    }
                 }
             }
 

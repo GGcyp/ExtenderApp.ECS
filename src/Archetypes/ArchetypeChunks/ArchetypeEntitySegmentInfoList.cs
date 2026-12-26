@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using ExtenderApp.ECS.Components;
 
@@ -15,6 +16,11 @@ namespace ExtenderApp.ECS.Archetypes
         internal ulong StampVersion;
 
         /// <summary>
+        /// 首个可能有空位的段下标，之前的段均已满。
+        /// </summary>
+        private int _firstAvailableLowerBound;
+
+        /// <summary>
         /// 初始化 <see cref="ArchetypeEntitySegmentInfoList" /> 的新实例。
         /// </summary>
         /// <param name="capacity"> 初始容量。 </param>
@@ -27,161 +33,104 @@ namespace ExtenderApp.ECS.Archetypes
         /// </summary>
         public Span<ArchetypeEntitySegmentInfo> Span => CollectionsMarshal.AsSpan(this);
 
-        /// <summary>
-        /// 将实体添加到可用段；若不存在可用段则创建新段。
-        /// </summary>
-        /// <param name="entity"> 要添加的实体。 </param>
-        /// <param name="handle"> 可选组件句柄。 </param>
-        /// <param name="globalIndex"> 输出实体全局索引。 </param>
-        public void AddToSegment(Entity entity, ComponentHandle? handle, out int globalIndex)
-        {
-            if (!TryGetFirstAvailableSegmentIndex(out var segmentIndex))
-            {
-                CreateSegment();
-                segmentIndex = Count - 1;
-            }
+        #region 追加
 
+        /// <summary>
+        /// 获取首个非满段的下标，所有段已满时在末尾创建新段。
+        /// </summary>
+        /// <returns>本次写入的实体段下标。</returns>
+        private int GetOrCreateAvailableSegmentIndex()
+        {
+            if (TryGetFirstAvailableSegmentIndex(out int segmentIndex))
+                return segmentIndex;
+
+            CreateSegment();
+            return Count - 1;
+        }
+
+        /// <summary>
+        /// 追加一个实体并返回各组件列应使用的段和行。
+        /// </summary>
+        /// <param name="entity">待写入的实体。</param>
+        /// <param name="handle">可选的组件句柄。</param>
+        /// <param name="globalIndex">实体在原型中的全局行号。</param>
+        /// <param name="localIndex">实体在段内的行号。</param>
+        /// <returns>写入的实体段下标。</returns>
+        public int AddToSegment(Entity entity, ComponentHandle? handle, out int globalIndex, out int localIndex)
+        {
+            int segmentIndex = GetOrCreateAvailableSegmentIndex();
             ref var segment = ref Span[segmentIndex];
-            segment.TryAdd(entity, handle, out var localIndex);
+            segment.TryAdd(entity, handle, out localIndex);
             segment.Version = StampVersion;
             globalIndex = segment.StartIndex + localIndex;
+            return segmentIndex;
         }
 
         /// <summary>
-        /// 批量将实体写入可用段；若容量不足则自动创建新段。
+        /// 将一批实体中能连续写入首个非满段的部分追加到该段。
         /// </summary>
-        /// <param name="entities"> 待写入实体集合。 </param>
-        /// <param name="globalIndexSpan"> 输出分配到的实体全局索引集合。 </param>
-        /// <param name="count"> 本次写入数量。 </param>
-        /// <param name="globalIndex"> 输出第一个写入实体的全局索引。 </param>
-        public void AddToSegmentRange(Span<Entity> entities, Span<int> globalIndexSpan, int count, out int globalIndex)
+        /// <param name="entities">尚未写入的实体。</param>
+        /// <param name="globalIndexSpan">接收各实体的全局行号。</param>
+        /// <param name="handles">对应的组件句柄，无句柄时为空。</param>
+        /// <param name="localIndex">本次写入的段内起始行号。</param>
+        /// <param name="addCount">本次写入的实体数量。</param>
+        /// <returns>写入的实体段下标。</returns>
+        public int AddToSegmentRange(Span<Entity> entities, Span<int> globalIndexSpan, Span<ComponentHandle?> handles,
+            out int localIndex, out int addCount)
         {
-            globalIndex = -1;
-            while (count > 0)
-            {
-                if (!TryGetFirstAvailableSegmentIndex(out var segmentIndex))
-                {
-                    CreateSegment();
-                    segmentIndex = Count - 1;
-                }
+            int segmentIndex = GetOrCreateAvailableSegmentIndex();
+            ref var segment = ref Span[segmentIndex];
+            localIndex = segment.Count;
+            if (handles.IsEmpty)
+                segment.TryAdds(entities, globalIndexSpan, out addCount);
+            else
+                segment.TryAdds(entities, globalIndexSpan, handles, out addCount);
 
-                ref var segment = ref Span[segmentIndex];
-                var oldCount = segment.Count;
-                segment.TryAdds(entities, globalIndexSpan, out int addCount);
-                if (addCount == 0)
-                    continue;
-
-                segment.Version = StampVersion;
-
-                if (globalIndex < 0)
-                    globalIndex = segment.StartIndex + oldCount;
-
-                entities = entities.Slice(addCount);
-                globalIndexSpan = globalIndexSpan.Slice(addCount);
-
-                count -= addCount;
-            }
+            segment.Version = StampVersion;
+            return segmentIndex;
         }
 
-        /// <summary>
-        /// 批量将实体写入可用段；若容量不足则自动创建新段。
-        /// </summary>
-        /// <param name="entities"> 待写入实体集合。 </param>
-        /// <param name="globalIndexSpan"> 输出分配到的实体全局索引集合。 </param>
-        /// <param name="handles"> 待写入组件句柄集合。 </param>
-        /// <param name="count"> 本次写入数量。 </param>
-        /// <param name="globalIndex"> 输出第一个写入实体的全局索引。 </param>
-        public void AddToSegmentRange(Span<Entity> entities, Span<int> globalIndexSpan, Span<ComponentHandle?> handles, int count, out int globalIndex)
-        {
-            globalIndex = -1;
-            while (count > 0)
-            {
-                if (!TryGetFirstAvailableSegmentIndex(out var segmentIndex))
-                {
-                    CreateSegment();
-                    segmentIndex = Count - 1;
-                }
-
-                ref var segment = ref Span[segmentIndex];
-                var oldCount = segment.Count;
-                segment.TryAdds(entities, globalIndexSpan, handles, out int addCount);
-                if (addCount == 0)
-                    continue;
-
-                segment.Version = StampVersion;
-
-                if (globalIndex < 0)
-                    globalIndex = segment.StartIndex + oldCount;
-
-                entities = entities.Slice(addCount);
-                handles = handles.Slice(addCount);
-                globalIndexSpan = globalIndexSpan.Slice(addCount);
-
-                count -= addCount;
-            }
-        }
+        #endregion
 
         /// <summary>
-        /// 根据全局索引查找段内局部索引与段索引。
+        /// 按原型全局行号计算段号，并检查该行是否仍在段内的有效范围。
         /// </summary>
-        /// <param name="globalIndex"> 全局索引。 </param>
-        /// <param name="localIndex"> 输出局部索引。 </param>
-        /// <param name="chunkIndex"> 输出段索引。 </param>
-        /// <returns> 找到返回 true；否则返回 false。 </returns>
+        /// <param name="globalIndex">从零开始的原型全局行号。</param>
+        /// <param name="localIndex">段内行号，失败时为 -1。</param>
+        /// <param name="chunkIndex">实体段下标，失败时为 -1。</param>
+        /// <returns>行号对应现有实体时返回 true，否则返回 false。</returns>
         public bool TryFindLocalIndexForGlobalIndex(int globalIndex, out int localIndex, out int chunkIndex)
         {
             localIndex = -1;
             chunkIndex = -1;
-            if (Count == 0)
+            if (globalIndex < 0)
                 return false;
+
+            int offset = globalIndex - Settings.AllPresetArchetypeChunkSizeLength;
+            int segmentIndex;
+            if (offset >= 0)
+            {
+                segmentIndex = Settings.PresetArchetypeChunkSizeLength + offset / Settings.FixedArchetypeChunkSegmentSize;
+            }
+            else
+            {
+                // 预设段容量逐段翻倍，行号加上首段容量后，各段起点恰为连续的二次幂。
+                uint firstSize = (uint)Settings.PresetArchetypeChunkSizeArray[0];
+                segmentIndex = BitOperations.Log2((uint)globalIndex + firstSize) - BitOperations.Log2(firstSize);
+            }
 
             var span = Span;
-            int lo = 0, hi = Count - 1, best = -1;
-            while (lo <= hi)
-            {
-                int mid = (lo + hi) >> 1;
-                int start = span[mid].StartIndex;
-                if (start <= globalIndex)
-                {
-                    best = mid;
-                    lo = mid + 1;
-                }
-                else
-                {
-                    hi = mid - 1;
-                }
-            }
-
-            if (best == -1)
+            if ((uint)segmentIndex >= (uint)span.Length ||
+                !span[segmentIndex].TryWithinSegment(globalIndex, out int row))
                 return false;
 
-            for (int i = best; i < Count && span[i].StartIndex <= globalIndex; i++)
-            {
-                var candidate = span[i];
-                if (candidate.TryWithinSegment(globalIndex, out localIndex))
-                {
-                    chunkIndex = i;
-                    return true;
-                }
-            }
-
-            for (int i = best - 1; i >= 0; i--)
-            {
-                var candidate = span[i];
-                if (candidate.TryWithinSegment(globalIndex, out localIndex))
-                {
-                    chunkIndex = i;
-                    return true;
-                }
-                if (candidate.StartIndex < globalIndex - candidate.Count)
-                    break;
-            }
-
-            return false;
+            localIndex = row;
+            chunkIndex = segmentIndex;
+            return true;
         }
 
         /// <summary>
-        /// 从实体段中按全局索引移除实体。
+        /// 按全局索引移除实体，并将空位搜索下界回退到不晚于该段的位置。
         /// </summary>
         /// <param name="globalIndex"> 实体全局索引。 </param>
         /// <param name="localIndex"> 输出段内局部索引。 </param>
@@ -202,6 +151,7 @@ namespace ExtenderApp.ECS.Archetypes
             {
                 ref var segment = ref span[chunkIndex];
                 segment.Remove(localIndex, out removedHandle, out changedEntity, out changedHandle);
+                _firstAvailableLowerBound = Math.Min(_firstAvailableLowerBound, chunkIndex);
                 segment.Version = StampVersion;
                 RemoveEmptySegments();
                 return true;
@@ -210,7 +160,7 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 批量从实体段中移除实体。
+        /// 批量移除实体，每次成功移除后更新空位搜索下界。
         /// </summary>
         /// <param name="globalIndexs"> 全局索引集合。 </param>
         /// <param name="localIndexSpan"> 输出段内局部索引集合。 </param>
@@ -232,6 +182,7 @@ namespace ExtenderApp.ECS.Archetypes
                     chunkIndexSpan[i] = chunkIndex;
 
                     segment.Remove(localIndex, out var removedHandle, out var changedEntity, out var changedHandle);
+                    _firstAvailableLowerBound = Math.Min(_firstAvailableLowerBound, chunkIndex);
                     segment.Version = StampVersion;
                     removedHandles[i] = removedHandle;
                     changedEntities[i] = changedEntity;
@@ -247,7 +198,7 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 批量从实体段中移除实体。
+        /// 批量移除实体，每次成功移除后更新空位搜索下界。
         /// </summary>
         /// <param name="globalIndexs"> 全局索引集合。 </param>
         /// <param name="localIndexSpan"> 输出段内局部索引集合。 </param>
@@ -268,6 +219,7 @@ namespace ExtenderApp.ECS.Archetypes
                     chunkIndexSpan[i] = chunkIndex;
 
                     segment.Remove(localIndex, out var removedHandle, out var changedEntity, out var changedHandle);
+                    _firstAvailableLowerBound = Math.Min(_firstAvailableLowerBound, chunkIndex);
                     segment.Version = StampVersion;
                     removedHandle?.Return();
                     changedEntities[i] = changedEntity;
@@ -283,63 +235,79 @@ namespace ExtenderApp.ECS.Archetypes
         }
 
         /// <summary>
-        /// 创建并追加一个新实体段。 段容量会先按预设数组增长，超过预设后固定为 2048。
+        /// 创建实体段时只租用实体数组，句柄数组由段在首次写入时租用。
         /// </summary>
         private void CreateSegment()
         {
             var capacity = Settings.GetNextArchetypeChunkSize(Count);
             var startIndex = Count == 0 ? 0 : Span[Count - 1].StartIndex + Settings.GetPreviousArchetypeChunkSize(Count - 1);
             var array = ArrayPool<Entity>.Shared.Rent(capacity);
-            var componentHandles = ArrayPool<ComponentHandle?>.Shared.Rent(capacity);
-            Add(new(array, componentHandles, startIndex));
+            Add(new(array, startIndex));
         }
 
+        #region 实体段回收
+
         /// <summary>
-        /// 清理末尾空段并归还实体数组到对象池。
+        /// 只回收末尾连续的空段，保留仍有实体的段及其行号。
         /// </summary>
         internal void RemoveEmptySegments()
         {
-            var span = Span;
-            int count = Count;
-            for (int i = count - 1; i >= 0; i--)
-            {
-                ref var segment = ref span[i];
-                if (segment.Count > 0)
-                    break;
-
-                foreach (var handle in segment.ComponentHandles)
-                    handle?.Return();
-
-                ArrayPool<Entity>.Shared.Return(segment.Entities);
-                ArrayPool<ComponentHandle?>.Shared.Return(segment.ComponentHandles);
-
-                RemoveAt(i);
-            }
-
+            while (Count > 0 && Span[Count - 1].Count == 0)
+                ReturnLastSegment();
         }
 
         /// <summary>
-        /// 获取第一个仍有可用空间的段索引。
+        /// 原型确定性释放时回收全部剩余段，包括仍有实体的段。
         /// </summary>
-        /// <param name="segmentIndex"> 输出段索引。 </param>
-        /// <returns> 找到返回 true；否则返回 false。 </returns>
+        internal void ReturnAllSegments()
+        {
+            while (Count > 0)
+                ReturnLastSegment();
+        }
+
+        /// <summary>
+        /// 先从列表移除尾段，再使其持有的句柄失效并归还实际租用的数组。
+        /// </summary>
+        private void ReturnLastSegment()
+        {
+            int index = Count - 1;
+            var segment = this[index];
+            RemoveAt(index);
+            _firstAvailableLowerBound = Math.Min(_firstAvailableLowerBound, index);
+
+            if (segment.ComponentHandles is { } handles)
+            {
+                for (int i = 0; i < handles.Length; i++)
+                {
+                    if (handles[i] is not { } handle)
+                        continue;
+
+                    handles[i] = null;
+                    handle.Return();
+                }
+                ArrayPool<ComponentHandle?>.Shared.Return(handles);
+            }
+
+            ArrayPool<Entity>.Shared.Return(segment.Entities);
+        }
+
+        #endregion
+
+        /// <summary>
+        /// 从下界起按下标递增查找首个非满段，跳过的满段在释放空位前无需再查。
+        /// </summary>
+        /// <param name="segmentIndex">首个非满段的下标，所有段已满时为段数。</param>
+        /// <returns>找到可用段时返回 true，否则返回 false。</returns>
         private bool TryGetFirstAvailableSegmentIndex(out int segmentIndex)
         {
-            segmentIndex = -1;
-            if (Count == 0)
-                return false;
+            var segments = Span;
+            int index = _firstAvailableLowerBound;
+            while (index < segments.Length && !segments[index].HasFree)
+                index++;
 
-            // 必须从下标 0 起选择首个非满段：列块分配（AddToColumn）同样从首块起填，
-            // 二者按「低下标优先」保持一一对齐，跳过前面的段会导致行与列块错位。
-            foreach (var segment in Span)
-            {
-                segmentIndex++;
-                if (segment.HasFree)
-                {
-                    return true;
-                }
-            }
-            return false;
+            _firstAvailableLowerBound = index;
+            segmentIndex = index;
+            return segmentIndex < segments.Length;
         }
     }
 }

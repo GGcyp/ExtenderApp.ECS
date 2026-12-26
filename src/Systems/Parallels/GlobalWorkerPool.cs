@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 
 namespace ExtenderApp.ECS.Systems
@@ -33,27 +32,14 @@ namespace ExtenderApp.ECS.Systems
         }
 
         /// <summary>
-        /// 先入队再发出一个信号；放回队尾的作业也走同一条路径。
+        /// 先提交就绪分片，再唤醒工作线程。
         /// </summary>
+        /// <param name="workItem">已满足前置依赖的工作项。</param>
+        /// <returns>成功提交时返回真。</returns>
         public static bool TryEnqueue(ParallelJobWorkItem workItem)
         {
             JobQueue.Enqueue(workItem);
             AvailableJobs.Release();
-            return true;
-        }
-
-        /// <summary>
-        /// 主线程协助时不阻塞，且必须先消耗一个信号才能取作业。
-        /// </summary>
-        public static bool TryDequeue([MaybeNullWhen(false)] out ParallelJobWorkItem workItem)
-        {
-            if (!AvailableJobs.Wait(0))
-            {
-                workItem = default;
-                return false;
-            }
-
-            workItem = DequeueSignaled();
             return true;
         }
 

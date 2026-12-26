@@ -20,8 +20,7 @@ public sealed class FixRound2Tests
         Assert.Throws<ArgumentOutOfRangeException>(() => new World(new WorldOptions { FixedDeltaTime = -0.1f }));
     }
 
-    // FaultWorld 下，作业异常经「屏障等待」抛出时也必须让世界进入故障状态。
-    private struct WaitBarrier { }
+    // FaultWorld 下，作业异常经「依赖等待」抛出时也必须让世界进入故障状态。
 
     private struct ThrowingJob : IParallelSystem
     {
@@ -29,13 +28,20 @@ public sealed class FixRound2Tests
             => throw new InvalidOperationException("wait-job-boom");
     }
 
+    /// <summary>
+    /// 在消费者运行前提交会失败的作业。
+    /// </summary>
     private struct SubmitJobSystem : ISystem
     {
         public void OnCreate(ref SystemCreateContext createContext) { }
         public void OnStart() { }
 
+        /// <summary>
+        /// 提交用于验证故障传播的作业。
+        /// </summary>
+        /// <param name="updateContext">当前系统组的更新上下文。</param>
         public void OnUpdate(ref SystemUpdateContext updateContext)
-            => updateContext.AddParallelSystem<ThrowingJob, WaitBarrier>();
+            => updateContext.AddParallelSystem<ThrowingJob>();
 
         public void OnStop() { }
         public void OnDestroy() { }
@@ -50,24 +56,38 @@ public sealed class FixRound2Tests
         public void OnDestroy() { }
     }
 
-    [Fact]
-    public void FaultWorld_BarrierWaitException_SetsFaultedState()
+    /// <summary>
+    /// 已提交作业失败时，两种依赖均应交付各分片的异常并使世界进入故障状态。
+    /// </summary>
+    /// <param name="optional">是否按可选依赖注册消费者。</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FaultWorld_BarrierWaitException_SetsFaultedState(bool optional)
     {
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.Pipelined,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
             OnSystemException = SystemExceptionPolicy.FaultWorld,
         });
 
         world.AddDefaultFrameSystem<SubmitJobSystem>();
-        world.AddDefaultFrameSystem<WaitBarrierSystem, WaitBarrier>();
+        var consumer = world.AddDefaultFrameSystem<WaitBarrierSystem>();
+        if (optional)
+            consumer.DependsOnIfSubmitted<ThrowingJob>();
+        else
+            consumer.DependsOn<ThrowingJob>();
         world.InitializeSystems();
         world.StartSystems();
         world.CreateEntity(new TestPosition());
 
-        // 作业异常在等待系统的屏障等待处抛出
+        // 两个原型各含一个分片，同一消息的失败也要分别交付。
+        world.CreateEntity(new TestVelocity());
         var ex = Assert.Throws<AggregateException>(() => world.Update(1f / 60f));
-        Assert.Contains("wait-job-boom", string.Join(" | ", ex.Flatten().InnerExceptions.Select(e => e.Message)));
+        Assert.Equal(2, ex.InnerExceptions.Count);
+        Assert.NotSame(ex.InnerExceptions[0], ex.InnerExceptions[1]);
+        Assert.All(ex.InnerExceptions, error =>
+            Assert.Equal("wait-job-boom", Assert.IsType<InvalidOperationException>(error).Message));
 
         // 等待异常也应触发故障状态：后续更新被拒
         Assert.Throws<InvalidOperationException>(() => world.Update(1f / 60f));
@@ -180,7 +200,7 @@ public sealed class FixRound2Tests
 
         using var world = new World(new WorldOptions
         {
-            ParallelScheduling = WorldParallelSchedulingMode.Pipelined,
+            ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
         });
 
         world.AddDefaultFrameSystem<SelfDisposeSystem>();

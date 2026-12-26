@@ -22,7 +22,7 @@ namespace ExtenderApp.ECS
         public WorldParallelJobsMode ParallelJobs { get; init; } = WorldParallelJobsMode.GlobalSharedWorkers;
 
         /// <summary>
-        /// 并行作业调度策略。默认在每次 AddParallelSystem 调用返回前完成本次作业；手动屏障模式保留异步提交行为。
+        /// 并行作业调度策略。默认在每次 AddParallelSystem 调用返回前完成本次作业；显式依赖模式允许独立批次异步执行。
         /// </summary>
         public WorldParallelSchedulingMode ParallelScheduling { get; init; } = WorldParallelSchedulingMode.SafeSynchronous;
 
@@ -77,14 +77,9 @@ namespace ExtenderApp.ECS
         SafeSynchronous,
 
         /// <summary>
-        /// 异步提交作业，由调用方使用屏障安排依赖并保证并发访问安全。
+        /// 按调用方声明的作业句柄依赖异步执行，调用方负责安排冲突访问的顺序。
         /// </summary>
-        ManualBarriers,
-
-        /// <summary>
-        /// ManualBarriers 的别名：异步提交 + <see cref="Systems.BarrierHandle"/> 运行时同步（跨系统流水线并行）。
-        /// </summary>
-        Pipelined = ManualBarriers,
+        DependencyScheduled,
     }
 
     /// <summary>

@@ -13,6 +13,13 @@ namespace ExtenderApp.ECS.Queries
 
         public Entity Current => enumerator.Current;
 
+#if DEBUG
+        /// <summary>
+        /// 检查当前实体段在委托执行期间是否发生结构变更。
+        /// </summary>
+        internal void ValidateCurrentSegment() => cEnumerator.ValidateCurrentSegment();
+#endif
+
         public GlobalQueryEntityEnumerator(ArchetypeEntityAccessorEnumerator aEnumerator)
         {
             this.aEnumerator = aEnumerator;
@@ -20,8 +27,15 @@ namespace ExtenderApp.ECS.Queries
             this.enumerator = default;
         }
 
+        /// <summary>
+        /// 推进到查询中的下一个实体，调试时检查当前实体段是否仍然有效。
+        /// </summary>
+        /// <returns>找到下一个实体时返回 true，否则返回 false。</returns>
         public bool MoveNext()
         {
+#if DEBUG
+            cEnumerator.ValidateCurrentSegment();
+#endif
             while (true)
             {
                 if (enumerator.MoveNext())

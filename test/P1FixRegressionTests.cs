@@ -16,9 +16,12 @@ namespace ECSTest;
 /// </summary>
 public sealed class P1FixRegressionTests
 {
-    private static readonly WorldOptions ManualBarriersOptions = new()
+    /// <summary>
+    /// 启用显式依赖调度的世界选项。
+    /// </summary>
+    private static readonly WorldOptions DependencyScheduledOptions = new()
     {
-        ParallelScheduling = WorldParallelSchedulingMode.ManualBarriers,
+        ParallelScheduling = WorldParallelSchedulingMode.DependencyScheduled,
     };
 
     // A1：并行作业内嵌套提交必须在 worker 上被拒绝。
@@ -40,10 +43,13 @@ public sealed class P1FixRegressionTests
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 组末应交付一次作业内嵌套调用产生的状态异常。
+    /// </summary>
     [Fact]
     public void A1_NestedSubmissionFromJob_ThrowsOnUpdate()
     {
-        using var world = new World(ManualBarriersOptions);
+        using var world = new World(DependencyScheduledOptions);
         world.AddDefaultFrameSystem<SubmitNestedJobSystem>();
         world.InitializeSystems();
         world.StartSystems();
@@ -52,8 +58,8 @@ public sealed class P1FixRegressionTests
 
         // 作业内提交被拒绝：worker 上抛出并记录，组尾聚合为 AggregateException 重抛。
         var ex = Assert.Throws<AggregateException>(() => world.Update(1f / 60f));
-        string all = string.Join(" | ", ex.Flatten().InnerExceptions.Select(e => e.Message));
-        Assert.Contains("嵌套提交", all);
+        var error = Assert.IsType<InvalidOperationException>(Assert.Single(ex.InnerExceptions));
+        Assert.Contains("禁止在作业内嵌套调用", error.Message);
 
         world.StopSystems();
         world.DestroySystems();
@@ -143,7 +149,7 @@ public sealed class P1FixRegressionTests
     [Fact]
     public void A3_DisposeAfterJobsCompleted_KeepsSharedWorkersIntact()
     {
-        using var world = new World(ManualBarriersOptions);
+        using var world = new World(DependencyScheduledOptions);
         world.AddDefaultFrameSystem<SubmitWorkerProbeSystem>();
         world.InitializeSystems();
         world.StartSystems();
@@ -160,7 +166,7 @@ public sealed class P1FixRegressionTests
         Assert.Equal(workersBefore, GlobalWorkerPool.WorkerCount);
 
         // 在途销毁顺序由 FixRound2Tests 覆盖，这里验证下一世界仍可执行作业。
-        using var world2 = new World(ManualBarriersOptions);
+        using var world2 = new World(DependencyScheduledOptions);
         world2.AddDefaultFrameSystem<SubmitWorkerProbeSystem>();
         world2.InitializeSystems();
         world2.StartSystems();
@@ -211,10 +217,13 @@ public sealed class P1FixRegressionTests
         public void OnDestroy() { }
     }
 
+    /// <summary>
+    /// 验证同组的系统异常和异步作业异常均交付给调用方。
+    /// </summary>
     [Fact]
     public void A4_SystemAndJobExceptions_BothAggregated()
     {
-        using var world = new World(ManualBarriersOptions);
+        using var world = new World(DependencyScheduledOptions);
         world.AddDefaultFrameSystem<SubmitThrowingJobSystem>();
         world.AddDefaultFrameSystem<ThrowingSystem>();
         world.InitializeSystems();
